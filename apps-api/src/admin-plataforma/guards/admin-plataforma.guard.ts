@@ -6,6 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 
+import { SessaoService, sidValido } from '../../auth/sessao.service.js';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -33,6 +34,7 @@ export class AdminPlataformaGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     private readonly prisma: PrismaService,
+    private readonly sessoes: SessaoService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -66,12 +68,14 @@ export class AdminPlataformaGuard implements CanActivate {
       !('sub' in payload) ||
       typeof payload.sub !== 'string' ||
       !('tipo' in payload) ||
-      payload.tipo !== 'ADMIN_PLATAFORMA'
+      payload.tipo !== 'ADMIN_PLATAFORMA' || 'aud' in payload
     ) {
       throw new ForbiddenException(
         'Acesso permitido somente ao administrador da plataforma.',
       );
     }
+
+    if (!('sid' in payload) || !sidValido(payload.sid)) throw new UnauthorizedException('Sessão inválida ou expirada.');
 
     const administrador =
       await this.prisma.administradorPlataforma.findUnique({
@@ -81,6 +85,7 @@ export class AdminPlataformaGuard implements CanActivate {
         select: {
           id: true,
           ativo: true,
+          versaoSessao: true,
         },
       });
 
@@ -89,6 +94,11 @@ export class AdminPlataformaGuard implements CanActivate {
         'Administrador inexistente ou inativo.',
       );
     }
+
+    // A revogação administrativa é independente da sessão empresarial.
+    await this.sessoes.validar('sid' in payload ? payload.sid : undefined,
+      { tipo: 'ADMIN_PLATAFORMA', sub: administrador.id, versao: administrador.versaoSessao },
+      requisicao.headers['x-gc-atividade'] === '1');
 
     // Disponibiliza somente a identidade confirmada no banco.
     requisicao.user = {

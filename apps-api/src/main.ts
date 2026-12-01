@@ -76,6 +76,8 @@ async function bootstrap() {
   // Restringe o acesso entre origens aos endereços autorizados.
   app.enableCors({
     origin: origensPermitidas,
+    // Os cookies de renovação só são aceitos pelas origens explícitas.
+    credentials: true,
   });
 
   // Aplica as validações globais utilizadas também nos testes E2E.

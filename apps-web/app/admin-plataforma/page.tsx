@@ -47,6 +47,7 @@ export default function LoginAdminPlataforma() {
     try {
       const resposta = await fetch(`${API_URL_ADMIN}/admin-plataforma/login`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ email: email.trim().toLowerCase(), senha }),
       });

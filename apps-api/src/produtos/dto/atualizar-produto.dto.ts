@@ -1,7 +1,9 @@
 
+import { DestinoProducao } from '@prisma/client';
 import { Transform } from 'class-transformer';
 import {
   IsBoolean,
+  IsEnum,
   IsNotEmpty,
   IsNumber,
   IsOptional,
@@ -84,6 +86,15 @@ export class AtualizarProdutoDto {
   @IsOptional()
   @IsBoolean()
   perecivel?: boolean;
+
+  /**
+   * Define se o produto exige preparo e seu setor.
+   * Ausente preserva a entrega direta como padrao.
+   * Null e valores desconhecidos nao sao aceitos.
+   */
+  @ValidateIf((_obj, valor) => valor !== undefined)
+  @IsEnum(DestinoProducao)
+  destinoProducao?: DestinoProducao;
 
   @IsOptional()
   @Transform(({ value }) => {

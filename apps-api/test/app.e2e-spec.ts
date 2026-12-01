@@ -915,7 +915,7 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
     );
 
     expect(produto.id).toEqual(expect.any(String));
-    expect(produto.nome).toBe('Produto E2E Empresa A');
+    expect(produto.nome).toBe('PRODUTO E2E EMPRESA A');
     expect(produto.empresaId).toBe(empresaAId);
     expect(produto.sku).toMatch(/^E2E-/);
   });
@@ -1017,7 +1017,7 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
       })
       .expect(200);
 
-    expect(atualizacao.body.nome).toBe('Produto E2E atualizado');
+    expect(atualizacao.body.nome).toBe('PRODUTO E2E ATUALIZADO');
     expect(atualizacao.body.empresaId).toBe(empresaAId);
 
     const desativacao = await request(app!.getHttpServer())
@@ -1488,10 +1488,10 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
 
       // Confere custo com seis casas e preco comercial com duas.
       const produtoA = produtos.find(
-        (produto) => produto.nome === `${prefixo}Produto A`,
+        (produto) => produto.nome === `${prefixo}Produto A`.toLocaleUpperCase('pt-BR'),
       );
       const produtoB = produtos.find(
-        (produto) => produto.nome === `${prefixo}Produto B`,
+        (produto) => produto.nome === `${prefixo}Produto B`.toLocaleUpperCase('pt-BR'),
       );
 
       expect(produtoA?.custo.toFixed(6)).toBe('11.525833');
@@ -1515,8 +1515,8 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
       );
 
       expect(saldos).toEqual({
-        [`${prefixo}Produto A`]: '12',
-        [`${prefixo}Produto B`]: '3',
+        [`${prefixo}Produto A`.toLocaleUpperCase('pt-BR')]: '12',
+        [`${prefixo}Produto B`.toLocaleUpperCase('pt-BR')]: '3',
       });
 
       // Confere os valores fiscais realmente persistidos.
@@ -1610,11 +1610,11 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
       );
 
       expect(custosPorProduto).toEqual({
-        [`${prefixo}Produto A`]: {
+        [`${prefixo}Produto A`.toLocaleUpperCase('pt-BR')]: {
           quantidade: '12',
           custo: '11.525833',
         },
-        [`${prefixo}Produto B`]: {
+        [`${prefixo}Produto B`.toLocaleUpperCase('pt-BR')]: {
           quantidade: '3',
           custo: '15.000000',
         },
@@ -1659,8 +1659,8 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
           vinculo.produtoId,
         ]),
       )).toEqual({
-        E2EA: produtosPorNome.get(`${prefixo}Produto A`),
-        E2EB: produtosPorNome.get(`${prefixo}Produto B`),
+        E2EA: produtosPorNome.get(`${prefixo}Produto A`.toLocaleUpperCase('pt-BR')),
+        E2EB: produtosPorNome.get(`${prefixo}Produto B`.toLocaleUpperCase('pt-BR')),
       });
 
       // Simula uma segunda nota, com numero distinto.
@@ -1717,13 +1717,13 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
         {
           indiceNota: 0,
           produto: expect.objectContaining({
-            id: produtosPorNome.get(`${prefixo}Produto A`),
+            id: produtosPorNome.get(`${prefixo}Produto A`.toLocaleUpperCase('pt-BR')),
           }),
         },
         {
           indiceNota: 1,
           produto: expect.objectContaining({
-            id: produtosPorNome.get(`${prefixo}Produto B`),
+            id: produtosPorNome.get(`${prefixo}Produto B`.toLocaleUpperCase('pt-BR')),
           }),
         },
       ]);
@@ -1742,8 +1742,8 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
         .expect(404);
 
       // Confirma uma segunda compra dos produtos existentes.
-      const produtoAId = produtosPorNome.get(`${prefixo}Produto A`);
-      const produtoBId = produtosPorNome.get(`${prefixo}Produto B`);
+      const produtoAId = produtosPorNome.get(`${prefixo}Produto A`.toLocaleUpperCase('pt-BR'));
+      const produtoBId = produtosPorNome.get(`${prefixo}Produto B`.toLocaleUpperCase('pt-BR'));
 
       if (!produtoAId || !produtoBId) {
         throw new Error('Produtos do teste nao encontrados.');
@@ -1858,7 +1858,7 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
         const produtos = await prisma!.produto.findMany({
           where: {
             empresaId: empresaAId,
-            nome: { startsWith: prefixo },
+            nome: { startsWith: prefixo.toLocaleUpperCase('pt-BR') },
           },
           select: { id: true },
         });
@@ -2486,7 +2486,7 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
       expect(arquivoDepois.status).toBe('AGUARDANDO_CONFERENCIA');
 
       expect(await prisma!.produto.count({
-        where: { empresaId: empresaAId, nome: nomeProduto },
+        where: { empresaId: empresaAId, nome: nomeProduto.toLocaleUpperCase('pt-BR') },
       })).toBe(0);
 
       expect(await prisma!.recebimentoCompra.count({
@@ -2599,7 +2599,7 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
         expect(await prisma!.produto.count({
           where: {
             empresaId: empresaAId,
-            nome: nomeProduto,
+            nome: nomeProduto.toLocaleUpperCase('pt-BR'),
           },
         })).toBe(0);
 
@@ -2727,7 +2727,7 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
       const produtos = await prisma!.produto.findMany({
         where: {
           empresaId: empresaAId,
-          nome: { startsWith: prefixo },
+          nome: { startsWith: prefixo.toLocaleUpperCase('pt-BR') },
         },
       });
 
@@ -2761,7 +2761,7 @@ describe('Aplicação, autenticação, auditoria, produtos e estoque (e2e)', () 
         const produtos = await prisma!.produto.findMany({
           where: {
             empresaId: empresaAId,
-            nome: { startsWith: prefixo },
+            nome: { startsWith: prefixo.toLocaleUpperCase('pt-BR') },
           },
           select: { id: true },
         });

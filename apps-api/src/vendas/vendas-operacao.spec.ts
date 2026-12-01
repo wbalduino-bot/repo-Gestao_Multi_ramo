@@ -16,7 +16,7 @@ describe('VendasService - reenvio da mesma operacao', () => {
   const dto = () => ({ chaveOperacao: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', formaPagamento: 'PIX' as const,
     itens: [{ produtoId, quantidade: 1.25 }] });
   const tx = { usuario: { findFirst: vi.fn() }, venda: { findFirst: vi.fn(), create: vi.fn() },
-    produto: { findMany: vi.fn() }, saldoEstoque: { findMany: vi.fn(), update: vi.fn() },
+    produto: { findMany: vi.fn() }, saldoEstoque: { findMany: vi.fn(), updateMany: vi.fn(), findFirst: vi.fn() },
     movimentacaoEstoque: { create: vi.fn() } };
   const db = { $transaction: vi.fn(), venda: { findFirst: vi.fn() }, usuario: { findFirst: vi.fn() } };
   const auditoria = { registrar: vi.fn() };
@@ -42,7 +42,8 @@ describe('VendasService - reenvio da mesma operacao', () => {
     expect(buscar).toHaveBeenCalledWith(empresaId, resposta.id);
     expect(tx.produto.findMany).not.toHaveBeenCalled();
     expect(tx.venda.create).not.toHaveBeenCalled();
-    expect(tx.saldoEstoque.update).not.toHaveBeenCalled();
+    expect(tx.saldoEstoque.updateMany).not.toHaveBeenCalled();
+    expect(tx.saldoEstoque.findFirst).not.toHaveBeenCalled();
     expect(auditoria.registrar).not.toHaveBeenCalled();
   });
   it('recusa a mesma chave para quantidades diferentes', async () => {
@@ -58,7 +59,8 @@ describe('VendasService - reenvio da mesma operacao', () => {
     db.$transaction.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('Disputa simulada', { code, clientVersion: 'teste' }));
     await expect(service.criar(empresaId, usuarioId, dto())).resolves.toEqual(resposta);
     expect(tx.venda.create).not.toHaveBeenCalled();
-    expect(tx.saldoEstoque.update).not.toHaveBeenCalled();
+    expect(tx.saldoEstoque.updateMany).not.toHaveBeenCalled();
+    expect(tx.saldoEstoque.findFirst).not.toHaveBeenCalled();
   });
   it('mantem conflito de estoque se nao houver operacao concluida para recuperar', async () => {
     db.$transaction.mockRejectedValue(new Prisma.PrismaClientKnownRequestError('Disputa', { code: 'P2034', clientVersion: 'teste' }));
@@ -82,7 +84,11 @@ describe('VendasService - reenvio da mesma operacao', () => {
     tx.produto.findMany.mockResolvedValue([{ id: produtoId, nome: 'Tomate', sku: 'T', unidadeId: null,
       preco: new Prisma.Decimal(8), custo: new Prisma.Decimal(4) }]);
     tx.saldoEstoque.findMany.mockResolvedValue([{ id: 'saldo', produtoId, quantidadeDisponivel: new Prisma.Decimal(10) }]);
-    tx.saldoEstoque.update.mockResolvedValue({});
+    // Simula uma baixa de 1,25 unidade sobre o saldo de dez.
+    tx.saldoEstoque.updateMany.mockResolvedValue({ count: 1 });
+    tx.saldoEstoque.findFirst.mockResolvedValue({
+      quantidadeDisponivel: new Prisma.Decimal('8.75'),
+    });
     tx.movimentacaoEstoque.create.mockResolvedValue({ id: 'movimento', empresaId, produtoId });
     type Dados = { empresaId: string; formaPagamento: 'PIX'; total: Prisma.Decimal;
       itens: { create: Array<{ quantidade: Prisma.Decimal; precoUnitario: Prisma.Decimal; custoUnitario: Prisma.Decimal; subtotal: Prisma.Decimal }> } };
@@ -98,7 +104,36 @@ describe('VendasService - reenvio da mesma operacao', () => {
     expect(tx.venda.create).toHaveBeenCalledWith(expect.objectContaining({ data: expect.objectContaining({
       chaveOperacao: dto().chaveOperacao, hashRequisicao: prepararOperacaoVenda(dto())!.hash,
     }) }));
-    expect(tx.saldoEstoque.update).toHaveBeenCalledWith(expect.objectContaining({ data: { quantidadeDisponivel: new Prisma.Decimal('8.75') } }));
+    // A operacao idempotente deve registrar uma unica baixa,
+    // preservando empresa, produto e quantidade fracionaria.
+    expect(tx.saldoEstoque.updateMany).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: 'saldo',
+        empresaId,
+        produtoId,
+        quantidadeDisponivel: {
+          gte: new Prisma.Decimal('1.25'),
+        },
+      },
+      data: {
+        quantidadeDisponivel: {
+          decrement: new Prisma.Decimal('1.25'),
+        },
+      },
+    });
+
+    expect(tx.movimentacaoEstoque.create).toHaveBeenCalledExactlyOnceWith({
+      data: {
+        empresaId,
+        produtoId,
+        tipo: 'SAIDA',
+        quantidade: new Prisma.Decimal('1.25'),
+        saldoApos: new Prisma.Decimal('8.75'),
+        motivo: 'Venda venda-nova',
+        referenciaId: 'venda-nova',
+        usuarioId,
+      },
+    });
     expect(auditoria.registrar).toHaveBeenCalledWith(expect.objectContaining({ acao: 'CRIAR' }), tx);
   });
 });

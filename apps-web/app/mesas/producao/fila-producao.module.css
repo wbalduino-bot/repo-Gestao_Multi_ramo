@@ -1,0 +1,242 @@
+/* Painel operacional de produção do módulo Mesas. */
+
+.cabecalho {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 20px;
+  flex-wrap: wrap;
+  margin-bottom: 24px;
+}
+
+.cabecalho h1 {
+  margin: 4px 0 8px;
+  font-size: 28px;
+}
+
+.sobretitulo {
+  color: #64748b;
+  font-size: 12px;
+  font-weight: 700;
+  letter-spacing: .07em;
+}
+
+.descricao {
+  color: #64748b;
+}
+
+.acoesCabecalho {
+  display: flex;
+  gap: 12px;
+  align-items: center;
+  flex-wrap: wrap;
+}
+
+.voltar,
+.atualizar {
+  padding: 10px 14px;
+  background: #fff;
+  color: #245db8;
+  border: 1px solid #bcd1ef;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+}
+
+.atualizar:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+.aviso,
+.mensagemErro,
+.mensagemSucesso {
+  padding: 16px;
+  margin: 0 0 18px;
+  border: 1px solid #dce4ef;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.mensagemErro {
+  color: #9f2434;
+  background: #fff0f0;
+}
+
+.mensagemSucesso {
+  color: #176534;
+  background: #eefaf2;
+}
+
+.resumo {
+  display: flex;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+  margin-bottom: 18px;
+  font-size: 14px;
+}
+
+.resumo span {
+  color: #64748b;
+}
+
+.colunas {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+.coluna {
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid #dce4ef;
+  border-radius: 12px;
+  background: #f8fafc;
+}
+
+.tituloColuna {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.tituloColuna h2 {
+  margin: 0;
+  font-size: 17px;
+}
+
+.tituloColuna strong {
+  padding: 4px 10px;
+  background: #e7eef9;
+  border-radius: 99px;
+  font-size: 12px;
+}
+
+.vazio {
+  padding: 14px;
+  color: #64748b;
+  font-size: 13px;
+  text-align: center;
+}
+
+.cartao {
+  margin-bottom: 12px;
+  padding: 15px;
+  border: 1px solid #dce4ef;
+  border-radius: 10px;
+  background: #fff;
+}
+
+.cabecalhoItem {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 9px;
+}
+
+.estado {
+  color: #4a6281;
+  font-size: 11px;
+}
+
+.mesaNome {
+  margin: 5px 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.cartao h3 {
+  margin: 15px 0 11px;
+  font-size: 17px;
+  overflow-wrap: anywhere;
+}
+
+.observacao {
+  padding: 10px;
+  background: #fff6e6;
+  border-radius: 7px;
+  font-size: 13px;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.metadados {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  margin: 14px 0;
+  color: #64748b;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.avancar {
+  width: 100%;
+  padding: 11px 12px;
+  border: 0;
+  border-radius: 8px;
+  background: #245db8;
+  color: #fff;
+  font: inherit;
+  font-size: 13px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.avancar:disabled {
+  opacity: .6;
+  cursor: not-allowed;
+}
+
+.paginacao {
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  gap: 12px;
+  margin: 24px 0;
+}
+
+.paginacao button {
+  padding: 9px 12px;
+  border: 1px solid #cbd5e1;
+  border-radius: 8px;
+  background: #fff;
+  cursor: pointer;
+}
+
+.paginacao button:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+.nota {
+  color: #64748b;
+  font-size: 12px;
+}
+
+@media (max-width: 1100px) {
+  .colunas {
+    grid-template-columns: 1fr;
+  }
+}
+
+@media (max-width: 650px) {
+  .cabecalho h1 {
+    font-size: 23px;
+  }
+
+  .acoesCabecalho {
+    width: 100%;
+  }
+
+  .paginacao {
+    flex-wrap: wrap;
+  }
+}

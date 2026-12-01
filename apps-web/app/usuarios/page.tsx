@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { MenuLateral } from "../componentes/menu-lateral";
@@ -132,7 +134,7 @@ export default function PaginaUsuarios() {
       if (filtrosDestino.ativo) parametros.set("ativo", filtrosDestino.ativo);
       if (filtrosDestino.perfil) parametros.set("perfil", filtrosDestino.perfil);
 
-      const resposta = await fetch(`${API_URL}/usuarios?${parametros.toString()}`, {
+      const resposta = await fetchAutenticado(`${API_URL}/usuarios?${parametros.toString()}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
@@ -182,7 +184,7 @@ export default function PaginaUsuarios() {
       }
 
       try {
-        const resposta = await fetch(`${API_URL}/usuarios/me`, {
+        const resposta = await fetchAutenticado(`${API_URL}/usuarios/me`, {
           headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
         });
@@ -266,7 +268,7 @@ export default function PaginaUsuarios() {
       // Na edição, só atualiza a senha quando uma nova for informada.
       if (!edicaoId || formulario.senha.length > 0) corpo.senha = formulario.senha;
 
-      const resposta = await fetch(
+      const resposta = await fetchAutenticado(
         edicaoId ? `${API_URL}/usuarios/${edicaoId}` : `${API_URL}/usuarios`,
         {
           method: edicaoId ? "PATCH" : "POST",
@@ -318,7 +320,7 @@ export default function PaginaUsuarios() {
     setErroLista("");
     setAviso("");
     try {
-      const resposta = await fetch(`${API_URL}/usuarios/${usuario.id}/ativacao`, {
+      const resposta = await fetchAutenticado(`${API_URL}/usuarios/${usuario.id}/ativacao`, {
         method: "PATCH",
         headers: {
           Authorization: `Bearer ${token}`,

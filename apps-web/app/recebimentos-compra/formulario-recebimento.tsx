@@ -1,5 +1,8 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
+import { nomeProdutoEmCaixaAlta } from "../componentes/nome-produto";
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../configuracao-fiscal/configuracao-fiscal.module.css";
@@ -114,7 +117,7 @@ function montarItemAgente(
       ? {
           usarPrecoDaNota: novo.usarPrecoDaNota,
           produtoNovo: {
-            nome: novo.nome.trim(),
+            nome: nomeProdutoEmCaixaAlta(novo.nome.trim()),
             ...(novo.categoriaId ? { categoriaId: novo.categoriaId } : {}),
             ...(novo.usarPrecoDaNota ? {} : { custo: Number(novo.custo), preco: Number(novo.preco) }),
           },
@@ -283,7 +286,7 @@ export function FormularioRecebimento({
       });
       if (busca.trim()) parametros.set("busca", busca.trim());
 
-      const resposta = await fetch(`${apiUrl}/produtos?${parametros}`, {
+      const resposta = await fetchAutenticado(`${apiUrl}/produtos?${parametros}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store",
       });
@@ -420,7 +423,7 @@ export function FormularioRecebimento({
     setAviso("");
     setSalvando(true);
     try {
-      const resposta = await fetch(`${apiUrl}${rota}`, {
+      const resposta = await fetchAutenticado(`${apiUrl}${rota}`, {
         method: "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -578,7 +581,7 @@ export function FormularioRecebimento({
                         <button type="button" className={styles.secundario}
                           disabled={buscando || itens.length >= 100 || (Boolean(nota) && indiceNota === "")}
                           onClick={() => adicionar(produto)}>
-                          {nota ? "Vincular" : "Adicionar"} {produto.nome} · {produto.sku}
+                          {nota ? "Vincular" : "Adicionar"} {nomeProdutoEmCaixaAlta(produto.nome)} · {produto.sku}
                         </button>
                       </li>
                     ))}
@@ -617,7 +620,7 @@ export function FormularioRecebimento({
               return (
               <fieldset key={item.chave} className={`${styles.campos} ${styles.grupo}`}>
                 <legend>
-                  {item.produtoNovo ? "Novo produto" : item.produto?.nome}
+                  {item.produtoNovo ? "Novo produto" : item.produto ? nomeProdutoEmCaixaAlta(item.produto.nome) : ""}
                   {item.produto && " · " + item.produto.sku}
                 </legend>
                 {nota && !item.produtoNovo && !unidade && (
@@ -636,8 +639,8 @@ export function FormularioRecebimento({
                   <div className={styles.grade}>
                     <label className={styles.campo}>
                       Nome do produto
-                      <input required maxLength={150} value={item.produtoNovo.nome}
-                        onChange={(evento) => atualizarNovo(item.chave, "nome", evento.target.value)} />
+                      <input required maxLength={150} value={nomeProdutoEmCaixaAlta(item.produtoNovo.nome)}
+                        onChange={(evento) => atualizarNovo(item.chave, "nome", nomeProdutoEmCaixaAlta(evento.target.value))} />
                     </label>
                     <div className={styles.campo}>
                       <strong>SKU interno</strong>

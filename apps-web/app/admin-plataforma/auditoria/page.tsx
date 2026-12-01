@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado, sairSessao } from "../../componentes/sessao-api";
+
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
@@ -66,14 +68,18 @@ export default function AuditoriaPlataformaPage() {
   const [detalheId, setDetalheId] = useState<string | null>(null);
 
   useEffect(() => {
-    try {
-      const usuario = JSON.parse(sessionStorage.getItem(CHAVE_ADMIN_USUARIO) ?? "null") as unknown;
-      if (usuario && typeof usuario === "object" && "nome" in usuario && typeof usuario.nome === "string") {
-        setNomeAdministrador(usuario.nome);
+    // Lê metadados externos após a montagem; o cancelamento evita atualizar uma tela desmontada.
+    const tarefa = window.setTimeout(() => {
+      try {
+        const usuario = JSON.parse(sessionStorage.getItem(CHAVE_ADMIN_USUARIO) ?? "null") as unknown;
+        if (usuario && typeof usuario === "object" && "nome" in usuario && typeof usuario.nome === "string") {
+          setNomeAdministrador(usuario.nome);
+        }
+      } catch {
+        // Metadados da sessão são apenas informativos; autorização é feita na API.
       }
-    } catch {
-      // Metadados da sessão são apenas informativos; autorização é feita na API.
-    }
+    }, 0);
+    return () => window.clearTimeout(tarefa);
   }, []);
 
   useEffect(() => {
@@ -99,7 +105,7 @@ export default function AuditoriaPlataformaPage() {
         if (aplicados.inicio) parametros.set("inicio", new Date(`${aplicados.inicio}T00:00:00`).toISOString());
         if (aplicados.fim) parametros.set("fim", new Date(`${aplicados.fim}T23:59:59.999`).toISOString());
 
-        const retorno = await fetch(`${API_URL_ADMIN}/admin-plataforma/auditoria?${parametros}`, {
+        const retorno = await fetchAutenticado(`${API_URL_ADMIN}/admin-plataforma/auditoria?${parametros}`, {
           headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
           signal: controle.signal,
@@ -129,8 +135,9 @@ export default function AuditoriaPlataformaPage() {
       }
     }
 
-    void consultar();
-    return () => controle.abort();
+    // Cancela tanto o agendamento quanto a consulta quando a seleção deixa de valer.
+    const tarefa = window.setTimeout(() => void consultar(), 0);
+    return () => { window.clearTimeout(tarefa); controle.abort(); };
   }, [router, pagina, aplicados, atualizacao]);
 
   function filtrar(evento: FormEvent<HTMLFormElement>) {
@@ -145,8 +152,9 @@ export default function AuditoriaPlataformaPage() {
     setPagina(1);
   }
 
-  function sair() {
-    limparSessaoAdmin();
+  async function sair() {
+    try { await sairSessao('admin'); }
+    catch { window.alert('Não foi possível confirmar o logout. Verifique a conexão e tente novamente.'); return; }
     router.replace("/admin-plataforma");
   }
 

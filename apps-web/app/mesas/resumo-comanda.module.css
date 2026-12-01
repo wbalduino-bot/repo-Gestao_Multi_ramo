@@ -1,0 +1,352 @@
+/* Histórico financeiro e operacional de cada comanda. */
+.painel {
+  margin-top: 24px;
+  padding: 22px;
+  background: #fff;
+  border: 1px solid #dce4ef;
+  border-radius: 12px;
+}
+
+.cabecalho,
+.tituloPedido,
+.item,
+.subtotal,
+.total {
+  display: flex;
+  justify-content: space-between;
+  gap: 14px;
+}
+
+.cabecalho {
+  align-items: center;
+  flex-wrap: wrap;
+  margin-bottom: 20px;
+}
+
+.cabecalho h2 {
+  margin: 0 0 7px;
+  font-size: 20px;
+}
+
+.cabecalho p,
+.aviso {
+  color: #64748b;
+  font-size: 13px;
+}
+
+.atualizar {
+  padding: 10px 14px;
+  color: #245db8;
+  background: #fff;
+  border: 1px solid #bcd1ef;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 13px;
+  cursor: pointer;
+}
+
+.pedidos {
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+.pedido {
+  padding: 16px;
+  background: #f8fafd;
+  border: 1px solid #e0e7f0;
+  border-radius: 10px;
+}
+
+.tituloPedido {
+  align-items: center;
+  margin-bottom: 13px;
+  font-size: 13px;
+}
+
+.tituloPedido div,
+.descricaoItem {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+
+.tituloPedido span,
+.descricaoItem span {
+  color: #64748b;
+  font-size: 12px;
+}
+
+.item {
+  align-items: flex-start;
+  padding: 12px 0;
+  border-top: 1px solid #e0e7f0;
+  font-size: 13px;
+}
+
+.cancelado {
+  opacity: .65;
+  text-decoration: line-through;
+}
+
+.subtotal {
+  margin-top: 12px;
+  padding-top: 13px;
+  border-top: 1px solid #cbd5e1;
+  font-size: 14px;
+}
+
+.total {
+  align-items: center;
+  margin-top: 20px;
+  padding: 18px;
+  color: #173c74;
+  background: #eaf2ff;
+  border-radius: 10px;
+  font-weight: 700;
+}
+
+.total strong {
+  font-size: 23px;
+}
+
+.erro {
+  padding: 12px;
+  color: #9f2434;
+  background: #fff0f0;
+  border-radius: 8px;
+}
+
+@media (max-width: 700px) {
+  .item,
+  .total {
+    flex-direction: column;
+  }
+}
+
+/* Acao de impressao individual no cabecalho do pedido. */
+.acoesPedido {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.botaoImprimir {
+  padding: 9px 12px;
+  color: #245db8;
+  background: #fff;
+  border: 1px solid #bcd1ef;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.botaoImprimir:disabled {
+  opacity: .5;
+  cursor: not-allowed;
+}
+
+
+
+/* Destino historico e situacao operacional do item. */
+.estadoOperacional {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 7px;
+  margin-top: 3px;
+}
+
+.descricaoItem .statusItem {
+  padding: 4px 8px;
+  color: #475569;
+  background: #e9eff7;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.descricaoItem .statusEntregue {
+  color: #166534;
+  background: #dcfce7;
+}
+
+/* Acao exclusiva de produtos que nao exigem preparo. */
+.botaoEntregaDireta {
+  align-self: flex-start;
+  margin-top: 5px;
+  padding: 8px 12px;
+  color: #166534;
+  background: #f0fdf4;
+  border: 1px solid #86c99e;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.botaoEntregaDireta:hover:not(:disabled) {
+  background: #dcfce7;
+}
+
+.botaoEntregaDireta:focus-visible {
+  outline: 2px solid #166534;
+  outline-offset: 2px;
+}
+
+.botaoEntregaDireta:disabled,
+.atualizar:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}
+
+/* Retorno de entrega confirmada pelo servidor. */
+.sucessoEntrega {
+  padding: 12px;
+  color: #166534;
+  background: #f0fdf4;
+  border: 1px solid #bbefcc;
+  border-radius: 8px;
+  font-size: 13px;
+}
+
+
+/* Conferencia comercial independente do historico de pedidos. */
+.preConta {
+  margin-top: 20px;
+  padding: 16px;
+  background: #f8fafd;
+  border: 1px solid #dce4ef;
+  border-radius: 10px;
+  font-size: 13px;
+}
+
+.cabecalhoPreConta {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.cabecalhoPreConta h3 {
+  margin: 0;
+  color: #173c74;
+  font-size: 16px;
+}
+
+.cabecalhoPreConta p {
+  margin: 5px 0 0;
+  color: #64748b;
+  font-size: 12px;
+}
+
+.totalPreConta {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10px;
+  padding: 14px;
+  background: #eaf2ff;
+  color: #173c74;
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+.totalPreConta strong {
+  font-size: 22px;
+}
+
+.indicadoresPreConta {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 8px;
+  margin: 14px 0;
+}
+
+.indicadoresPreConta div {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+  padding: 10px;
+  border: 1px solid #e0e7f0;
+  background: #fff;
+  border-radius: 8px;
+}
+
+.indicadoresPreConta span {
+  font-size: 11px;
+  color: #64748b;
+}
+
+.indicadoresPreConta strong {
+  font-size: 18px;
+}
+
+/* A aptidao representa a consulta, nao pagamento confirmado. */
+.preContaApta,
+.preContaImpedida {
+  padding: 12px;
+  border-radius: 8px;
+  font-weight: 700;
+}
+
+.preContaApta {
+  color: #166534;
+  background: #dcfce7;
+}
+
+.preContaImpedida {
+  color: #854d0e;
+  background: #fef3c7;
+}
+
+.listaImpedimentos {
+  padding-left: 20px;
+  line-height: 1.6;
+  list-style: disc;
+  color: #854d0e;
+}
+
+.pendenciasPreConta {
+  margin-top: 12px;
+}
+
+@media (max-width: 700px) {
+  .indicadoresPreConta {
+    grid-template-columns: 1fr;
+  }
+}
+
+/* Controles da conferência financeira manual e da reconciliação. */
+.preConta label {
+  display: flex;
+  gap: 8px;
+  align-items: center;
+  flex-wrap: wrap;
+  margin: 10px 0;
+  font-weight: 600;
+}
+.preConta select,
+.preConta input:not([type="checkbox"]) {
+  max-width: 100%;
+  padding: 8px;
+  border: 1px solid #a7b7cb;
+  border-radius: 6px;
+  background: #fff;
+  color: #1e293b;
+}
+.preConta button {
+  margin: 4px 4px 4px 0;
+}
+.preConta button:disabled {
+  opacity: .55;
+  cursor: not-allowed;
+}

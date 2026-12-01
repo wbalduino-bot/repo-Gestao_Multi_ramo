@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "./sessao-api";
+
 /**
  * Menu lateral compartilhado do Gestão Comercial Multi-Ramo.
  *
@@ -26,11 +28,22 @@ type ItemMenu = {
   href?: string;
 };
 
+/**
+ * Associa a autorizacao ao caminho consultado.
+ * Permissoes de outra rota nao liberam o menu atual.
+ */
+type PermissaoMenu = {
+  rota: string;
+  autorizada: boolean;
+};
+
 // Os módulos futuros permanecem visíveis, mas não são apresentados como links.
 const itensPrincipais: ItemMenu[] = [
   { rotulo: "Visão geral", icone: "▦", href: "/dashboard" },
   { rotulo: "Produtos e estoque", icone: "▤", href: "/produtos" },
-  { rotulo: "Vendas", icone: "↗", href: "/vendas" },
+  // O PDV é a frente de caixa; o histórico permanece em rota própria.
+  { rotulo: "PDV", icone: "↗", href: "/pdv" },
+  { rotulo: "Histórico de vendas", icone: "▤", href: "/vendas" },
   { rotulo: "Caixa", icone: "▣", href: "/caixa" },
   { rotulo: "Clientes", icone: "♧" },
 ];
@@ -49,7 +62,20 @@ export function MenuLateral({
   nomeEmpresa = "Empresa autenticada",
 }: MenuLateralProps) {
   const pathname = usePathname();
-  const [podeGerenciarUsuarios, setPodeGerenciarUsuarios] = useState(false);
+  const [permissaoUsuarios, setPermissaoUsuarios] =
+    useState<PermissaoMenu | null>(null);
+
+  const [permissaoMesas, setPermissaoMesas] =
+    useState<PermissaoMenu | null>(null);
+
+  // Uma autorizacao anterior nao vale automaticamente em outra rota.
+  const podeGerenciarUsuarios =
+    permissaoUsuarios?.rota === pathname &&
+    permissaoUsuarios?.autorizada === true;
+
+  const podeAcessarMesas =
+    permissaoMesas?.rota === pathname &&
+    permissaoMesas?.autorizada === true;
 
   /**
    * O link de gestão só aparece após validar o perfil no backend.
@@ -59,12 +85,11 @@ export function MenuLateral({
     let ativo = true;
     const token = sessionStorage.getItem("gestao.accessToken");
     if (!token) {
-      setPodeGerenciarUsuarios(false);
       return;
     }
 
     const apiUrl = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001").replace(/\/$/, "");
-    fetch(`${apiUrl}/usuarios/me`, {
+    fetchAutenticado(`${apiUrl}/usuarios/me`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
     })
@@ -74,15 +99,105 @@ export function MenuLateral({
       })
       .then((usuario) => {
         if (!ativo) return;
-        setPodeGerenciarUsuarios(
-          usuario?.perfil === "ADMINISTRADOR" || usuario?.perfil === "GERENTE",
-        );
+        setPermissaoUsuarios({
+          rota: pathname,
+          autorizada:
+            usuario?.perfil === "ADMINISTRADOR" ||
+            usuario?.perfil === "GERENTE",
+        });
       })
       .catch(() => {
-        if (ativo) setPodeGerenciarUsuarios(false);
+        if (ativo) {
+          setPermissaoUsuarios({
+            rota: pathname,
+            autorizada: false,
+          });
+        }
       });
 
     return () => { ativo = false; };
+  }, [pathname]);
+
+  /**
+   * Consulta os módulos liberados para a empresa autenticada.
+   *
+   * A resposta da API é apenas utilizada para apresentar
+   * a navegação. A autorização das operações continua
+   * sendo responsabilidade dos guards do backend.
+   *
+   * Em qualquer falha, o recurso permanece oculto.
+   */
+  useEffect(() => {
+    let ativo = true;
+    const controle = new AbortController();
+
+    const token = sessionStorage.getItem("gestao.accessToken");
+
+    if (!token) {
+      return () => {
+        ativo = false;
+        controle.abort();
+      };
+    }
+
+    const apiUrl = (
+      process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001"
+    ).replace(/\/$/, "");
+
+    fetchAutenticado(`${apiUrl}/minha-empresa/modulos`, {
+      headers: {
+        Authorization: `Bearer ${token}`,
+      },
+      cache: "no-store",
+      signal: controle.signal,
+    })
+      .then(async (resposta) => {
+        if (!resposta.ok) {
+          throw new Error("Falha na consulta dos módulos.");
+        }
+
+        return resposta.json() as Promise<unknown>;
+      })
+      .then((dados) => {
+        if (!ativo) return;
+
+        // Confere o formato da resposta antes de liberar o menu.
+        const modulos =
+          dados &&
+          typeof dados === "object" &&
+          "modulos" in dados
+            ? dados.modulos
+            : null;
+
+        const habilitado =
+          Array.isArray(modulos) &&
+          modulos.some(
+            (item) =>
+              item !== null &&
+              typeof item === "object" &&
+              item.modulo === "MESAS_COMANDAS" &&
+              item.habilitado === true,
+          );
+
+        setPermissaoMesas({
+          rota: pathname,
+          autorizada: habilitado,
+        });
+      })
+      .catch(() => {
+        if (ativo) {
+          setPermissaoMesas({
+            rota: pathname,
+            autorizada: false,
+          });
+        }
+      });
+
+    // Impede respostas atrasadas de alterarem uma tela posterior.
+    return () => {
+      ativo = false;
+      controle.abort();
+    };
   }, [pathname]);
 
   const empresa = nomeEmpresa.trim() || "Empresa autenticada";
@@ -160,6 +275,13 @@ export function MenuLateral({
         {itensPrincipais
           .filter((item) => item.href !== "/caixa" || podeGerenciarUsuarios)
           .map(renderizarItem)}
+
+        {podeAcessarMesas &&
+          renderizarItem({
+            rotulo: "Mesas e Comandas",
+            icone: "▦",
+            href: "/mesas",
+          })}
 
         <span className={styles.tituloSecao}>GESTÃO</span>
 

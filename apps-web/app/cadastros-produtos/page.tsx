@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 /**
  * Cadastros auxiliares para o catalogo da empresa autenticada.
  * A empresa e o perfil sao conferidos no backend pelo JWT.
@@ -71,7 +73,7 @@ export default function CadastrosProdutosPage() {
   const requisitar = useCallback(async (caminho: string, opcoes: RequestInit = {}) => {
     const token = sessionStorage.getItem("gestao.accessToken");
     if (!token) { encerrar(); throw new Error("Sessão expirada."); }
-    const resposta = await fetch(`${API_URL}${caminho}`, {
+    const resposta = await fetchAutenticado(`${API_URL}${caminho}`, {
       ...opcoes,
       cache: "no-store",
       headers: {
@@ -87,45 +89,46 @@ export default function CadastrosProdutosPage() {
     return dados;
   }, [encerrar]);
 
-  const carregar = useCallback(async () => {
+  const carregar = useCallback(async (signal?: AbortSignal) => {
+    if (signal?.aborted) return;
     setCarregando(true);
     setErro("");
     try {
       const [listaCategorias, listaUnidades] = await Promise.all([
-        requisitar("/categorias"),
-        requisitar("/unidades"),
+        requisitar("/categorias", { signal }),
+        requisitar("/unidades", { signal }),
       ]);
+      if (signal?.aborted) return;
       setCategorias(listaDaApi<Categoria>(listaCategorias));
       setUnidades(listaDaApi<Unidade>(listaUnidades));
     } catch (falha) {
-      setErro(falha instanceof Error ? falha.message : "Não foi possível carregar os cadastros.");
+      if (!signal?.aborted) setErro(falha instanceof Error ? falha.message : "Não foi possível carregar os cadastros.");
     } finally {
-      setCarregando(false);
+      if (!signal?.aborted) setCarregando(false);
     }
   }, [requisitar]);
 
   useEffect(() => {
-    let ativo = true;
-    try {
-      const usuario = JSON.parse(sessionStorage.getItem("gestao.usuario") ?? "{}") as { empresaNome?: unknown };
-      if (typeof usuario.empresaNome === "string" && usuario.empresaNome.trim()) {
-        setNomeEmpresa(usuario.empresaNome.trim());
-      }
-    } catch { /* O nome exibido nao substitui a verificacao de identidade. */ }
-    requisitar("/usuarios/me")
-      .then((dados) => {
-        if (!ativo) return;
+    const controle = new AbortController();
+    // A consulta dos cadastros inicia somente após confirmar o perfil no servidor.
+    requisitar("/usuarios/me", { signal: controle.signal })
+      .then(async (dados) => {
+        if (controle.signal.aborted) return;
+        try {
+          const usuario = JSON.parse(sessionStorage.getItem("gestao.usuario") ?? "{}") as { empresaNome?: unknown };
+          if (typeof usuario.empresaNome === "string" && usuario.empresaNome.trim()) {
+            setNomeEmpresa(usuario.empresaNome.trim());
+          }
+        } catch { /* O nome exibido não substitui a verificação de identidade. */ }
         const perfil = (dados as Sessao | null)?.perfil;
-        setAutorizado(perfil === "ADMINISTRADOR" || perfil === "GERENTE");
+        const permitido = perfil === "ADMINISTRADOR" || perfil === "GERENTE";
+        setAutorizado(permitido);
+        if (permitido) await carregar(controle.signal);
       })
-      .catch((falha) => { if (ativo) setErro(falha instanceof Error ? falha.message : "Acesso não autorizado."); })
-      .finally(() => { if (ativo) setVerificando(false); });
-    return () => { ativo = false; };
-  }, [requisitar]);
-
-  useEffect(() => {
-    if (autorizado) void carregar();
-  }, [autorizado, carregar]);
+      .catch((falha) => { if (!controle.signal.aborted) setErro(falha instanceof Error ? falha.message : "Acesso não autorizado."); })
+      .finally(() => { if (!controle.signal.aborted) setVerificando(false); });
+    return () => controle.abort();
+  }, [requisitar, carregar]);
 
   async function criarCategoria(evento: FormEvent<HTMLFormElement>) {
     evento.preventDefault();

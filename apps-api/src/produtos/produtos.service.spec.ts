@@ -4,7 +4,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 
-import { Prisma, PrismaClient } from '@prisma/client';
+import { DestinoProducao, Prisma, PrismaClient } from '@prisma/client';
 
 import {
   beforeEach,
@@ -131,6 +131,7 @@ describe('ProdutosService', () => {
     preco: 25,
     custo: 18,
     perecivel: false,
+    destinoProducao: DestinoProducao.ENTREGA_DIRETA,
     peso: null,
     ativo: true,
     criadoEm: new Date(),
@@ -214,7 +215,7 @@ describe('ProdutosService', () => {
     expect(transacao.produto.create).toHaveBeenCalledWith({
       data: {
         empresaId: 'empresa-1',
-        nome: 'Arroz tipo 1',
+        nome: 'ARROZ TIPO 1',
         sku: 'ALM-001',
         descricao: null,
         categoriaId: null,
@@ -223,6 +224,7 @@ describe('ProdutosService', () => {
         preco: 25,
         custo: 18,
         perecivel: false,
+        destinoProducao: 'ENTREGA_DIRETA',
         peso: null,
       },
     });
@@ -243,6 +245,63 @@ describe('ProdutosService', () => {
       transacao.movimentacaoEstoque.create,
     ).not.toHaveBeenCalled();
   });
+
+
+  // ============================================================
+  // DESTINO DE PRODUCAO NO CADASTRO
+  // ============================================================
+
+  for (const destino of [
+    DestinoProducao.CHURRASQUEIRA,
+    DestinoProducao.COZINHA,
+  ]) {
+    it(`deve cadastrar produto com destino ${destino}`, async () => {
+      transacao.produto.create.mockResolvedValue({
+        ...produtoExemplo,
+        destinoProducao: destino,
+      });
+
+      transacao.saldoEstoque.create.mockResolvedValue(
+        saldoEstoqueExemplo,
+      );
+
+      const dto: CriarProdutoDto = {
+        nome: 'Produto com preparo',
+        sku: 'PREPARO-001',
+        preco: 35,
+        custo: 14,
+        destinoProducao: destino,
+      };
+
+      await service.criar(
+        'empresa-1',
+        'usuario-1',
+        dto,
+      );
+
+      // Confirma o destino gravado na empresa autenticada.
+      expect(transacao.produto.create).toHaveBeenCalledWith({
+        data: expect.objectContaining({
+          empresaId: 'empresa-1',
+          destinoProducao: destino,
+        }),
+      });
+
+      // A auditoria participa da mesma transacao.
+      expect(auditoria.registrar).toHaveBeenCalledWith(
+        expect.objectContaining({
+          empresaId: 'empresa-1',
+          modulo: 'PRODUTOS',
+          acao: 'CRIAR',
+          resultado: 'SUCESSO',
+          dadosPosteriores: expect.objectContaining({
+            destinoProducao: destino,
+          }),
+        }),
+        transacao,
+      );
+    });
+  }
 
   it('deve rejeitar categoria que não pertence à empresa', async () => {
     prisma.categoria.findFirst.mockResolvedValue(null);
@@ -1441,11 +1500,11 @@ describe('ProdutosService', () => {
 
   transacao.produto.update.mockResolvedValue({
     ...produtoExemplo,
-    nome: 'Arroz premium',
+    nome: 'PÃO DE ALHO',
   });
 
   const dto: AtualizarProdutoDto = {
-    nome: '  Arroz premium  ',
+    nome: '  Pão de alho  ',
   };
 
   await expect(
@@ -1456,7 +1515,7 @@ describe('ProdutosService', () => {
       dto,
     ),
   ).resolves.toMatchObject({
-    nome: 'Arroz premium',
+    nome: 'PÃO DE ALHO',
   });
 
   // Confirma que o estado anterior foi consultado na transação.
@@ -1476,7 +1535,7 @@ describe('ProdutosService', () => {
       },
     },
     data: {
-      nome: 'Arroz premium',
+      nome: 'PÃO DE ALHO',
     },
   });
 
@@ -1494,6 +1553,109 @@ describe('ProdutosService', () => {
     transacao,
   );
 });
+
+
+  // ============================================================
+  // DESTINO DE PRODUCAO NA ATUALIZACAO
+  // ============================================================
+
+  it('deve atualizar somente o destino e auditar a mudanca', async () => {
+    transacao.produto.findFirst.mockResolvedValue({
+      ...produtoExemplo,
+      destinoProducao: DestinoProducao.ENTREGA_DIRETA,
+    });
+
+    transacao.produto.update.mockResolvedValue({
+      ...produtoExemplo,
+      destinoProducao: DestinoProducao.CHURRASQUEIRA,
+    });
+
+    const resultado = await service.atualizar(
+      'empresa-1',
+      'usuario-1',
+      'produto-1',
+      {
+        destinoProducao: DestinoProducao.CHURRASQUEIRA,
+      },
+    );
+
+    expect(resultado.destinoProducao).toBe(
+      DestinoProducao.CHURRASQUEIRA,
+    );
+
+    // Apenas o destino pode ser modificado nesta operacao.
+    expect(transacao.produto.update).toHaveBeenCalledWith({
+      where: {
+        empresaId_id: {
+          empresaId: 'empresa-1',
+          id: 'produto-1',
+        },
+      },
+      data: {
+        destinoProducao: DestinoProducao.CHURRASQUEIRA,
+      },
+    });
+
+    // Confirma o historico anterior e posterior.
+    expect(auditoria.registrar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        empresaId: 'empresa-1',
+        modulo: 'PRODUTOS',
+        acao: 'ATUALIZAR',
+        resultado: 'SUCESSO',
+        dadosAnteriores: expect.objectContaining({
+          destinoProducao: DestinoProducao.ENTREGA_DIRETA,
+        }),
+        dadosPosteriores: expect.objectContaining({
+          destinoProducao: DestinoProducao.CHURRASQUEIRA,
+        }),
+      }),
+      transacao,
+    );
+  });
+
+  it('deve rejeitar atualizacao quando auditoria transacional falha', async () => {
+    transacao.produto.findFirst.mockResolvedValue({
+      ...produtoExemplo,
+      destinoProducao: DestinoProducao.ENTREGA_DIRETA,
+    });
+
+    transacao.produto.update.mockResolvedValue({
+      ...produtoExemplo,
+      destinoProducao: DestinoProducao.COZINHA,
+    });
+
+    // Simula falha apenas no primeiro registro de auditoria.
+    // O registro de falha subsequente pode ser processado.
+    auditoria.registrar.mockRejectedValueOnce(
+      new Error('Auditoria indisponivel'),
+    );
+
+    await expect(
+      service.atualizar(
+        'empresa-1',
+        'usuario-1',
+        'produto-1',
+        {
+          destinoProducao: DestinoProducao.COZINHA,
+        },
+      ),
+    ).rejects.toThrow('Auditoria indisponivel');
+
+    // Verifica que a auditoria transacional foi solicitada.
+    // O rollback real sera verificado em teste HTTP/E2E.
+    expect(auditoria.registrar).toHaveBeenCalledWith(
+      expect.objectContaining({
+        modulo: 'PRODUTOS',
+        acao: 'ATUALIZAR',
+        resultado: 'SUCESSO',
+        dadosPosteriores: expect.objectContaining({
+          destinoProducao: DestinoProducao.COZINHA,
+        }),
+      }),
+      transacao,
+    );
+  });
 
 it('deve impedir atualização de produto de outra empresa', async () => {
   // Simula um produto que não pertence à empresa autenticada.

@@ -1,0 +1,13 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { adaptarComprovanteComanda } from './contrato-comprovante';
+import { nomeProdutoEmCaixaAlta } from '../componentes/nome-produto';
+const id = '11111111-1111-4111-8111-111111111111';
+const original = { vendaId:id, comandaId:id, empresa:{nome:'Empresa',cnpj:'12345678000199'}, numeroMesa:1, responsavel:'Operador', criadoEm:'2026-11-30T20:00:00Z', formaPagamento:'DINHEIRO', total:'76.36', valorRecebido:'77.00', troco:'0.64', itens:[{id,nome:'Pão de alho',quantidade:'2',precoUnitario:'38.18',subtotal:'76.36',custoUnitario:'1.00'}] };
+test('preserva os dados da venda e omite custos',()=>{const r=adaptarComprovanteComanda(original,id);assert.equal(r.numeroMesa,1);assert.equal(r.detalheVenda.usuario.nome,'Operador');assert.equal(r.detalheVenda.troco,'0.64');assert.equal(r.detalheVenda.itens[0].produto.nome,'Pão de alho');assert.ok(!('custoUnitario' in r.detalheVenda.itens[0]));});
+test('rejeita outra venda',()=>assert.throws(()=>adaptarComprovanteComanda({...original,vendaId:'outro'},id)));
+test('rejeita troco divergente',()=>assert.throws(()=>adaptarComprovanteComanda({...original,troco:'0.65'},id)));
+test('rejeita total divergente',()=>assert.throws(()=>adaptarComprovanteComanda({...original,total:'76.35',troco:'0.65'},id)));
+test('aceita PIX sem dinheiro ou troco',()=>assert.equal(adaptarComprovanteComanda({...original,formaPagamento:'PIX',valorRecebido:null,troco:null},id).detalheVenda.troco,null));
+test('rejeita item duplicado',()=>assert.throws(()=>adaptarComprovanteComanda({...original,itens:[original.itens[0],original.itens[0]]},id)));
+test('caixa alta preserva acentos e unidades',()=>assert.equal(nomeProdutoEmCaixaAlta('Água com gás 350ml / pão'), 'ÁGUA COM GÁS 350ML / PÃO'));

@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../configuracao-fiscal/configuracao-fiscal.module.css";
@@ -29,7 +31,7 @@ export function ReprocessarNotaVazia({ apiUrl, arquivoId, versaoExtracao, bloque
     setEnviando(true);
     setErro("");
     try {
-      const resposta = await fetch(`${apiUrl}/recebimentos-compra/notas-pendentes/${encodeURIComponent(arquivoId)}/reprocessar`, {
+      const resposta = await fetchAutenticado(`${apiUrl}/recebimentos-compra/notas-pendentes/${encodeURIComponent(arquivoId)}/reprocessar`, {
         method: "POST",
         headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
         body: JSON.stringify({ justificativa: justificativa.trim(), versaoExtracao }),

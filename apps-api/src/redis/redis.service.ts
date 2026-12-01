@@ -463,6 +463,11 @@ export class RedisService implements OnModuleDestroy {
     return this.tentativaConexao;
   }
 
+  /** Executa exclusivamente scripts de sessão definidos no backend, nunca recebidos do cliente. */
+  async executarScriptSessao(script: string, chave: string, argumentos: string[]): Promise<unknown> {
+    return this.executar(() => this.cliente.eval(script, { keys: [chave], arguments: argumentos }));
+  }
+
   /**
    * EXECUTA UMA OPERAÇÃO REDIS COM TRATAMENTO CENTRALIZADO.
    *

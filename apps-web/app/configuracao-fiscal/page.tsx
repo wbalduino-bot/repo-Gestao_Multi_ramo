@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado, mesmaSessao } from "../componentes/sessao-api";
+
 import { useEffect, useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { MenuLateral } from "../componentes/menu-lateral";
@@ -137,7 +139,7 @@ export default function PaginaConfiguracaoFiscal() {
 
     function sessaoAtual(): boolean {
       if (controle.signal.aborted) return false;
-      if (sessionStorage.getItem("gestao.accessToken") === token) return true;
+      if (mesmaSessao(sessionStorage.getItem("gestao.accessToken"), token)) return true;
 
       setTela({ fase: "erro", mensagem: "A sessão mudou. Consulte os dados novamente." });
       return false;
@@ -150,7 +152,7 @@ export default function PaginaConfiguracaoFiscal() {
       }
 
       try {
-        const resposta = await fetch(API_URL + "/configuracao-fiscal", {
+        const resposta = await fetchAutenticado(API_URL + "/configuracao-fiscal", {
           headers: { Authorization: "Bearer " + token },
           cache: "no-store",
           signal: controle.signal,
@@ -178,7 +180,7 @@ export default function PaginaConfiguracaoFiscal() {
 
         // A resposta de cadastro vazio não inclui o EmpresaId.
         if (!empresaId) {
-          const identidade = await fetch(API_URL + "/usuarios/me", {
+          const identidade = await fetchAutenticado(API_URL + "/usuarios/me", {
             headers: { Authorization: "Bearer " + token },
             cache: "no-store",
             signal: controle.signal,
@@ -286,7 +288,7 @@ export default function PaginaConfiguracaoFiscal() {
     }
 
     // Revalida a leitura se a sessão mudou depois que o formulário foi carregado.
-    if (token !== tokenConsulta.current) {
+    if (!mesmaSessao(token, tokenConsulta.current)) {
       consultarNovamente();
       return;
     }
@@ -296,7 +298,7 @@ export default function PaginaConfiguracaoFiscal() {
     setErroFormulario("");
 
     try {
-      const resposta = await fetch(API_URL + "/configuracao-fiscal", {
+      const resposta = await fetchAutenticado(API_URL + "/configuracao-fiscal", {
         method: "PATCH",
         headers: {
           Authorization: "Bearer " + token,
@@ -306,7 +308,7 @@ export default function PaginaConfiguracaoFiscal() {
       });
       const corpo: unknown = await resposta.json().catch(() => null);
 
-      if (sessionStorage.getItem("gestao.accessToken") !== token) {
+      if (!mesmaSessao(sessionStorage.getItem("gestao.accessToken"), token)) {
         consultarNovamente();
         return;
       }

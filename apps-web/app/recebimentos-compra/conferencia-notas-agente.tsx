@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import painel from "../configuracao-fiscal/configuracao-fiscal.module.css";
@@ -55,7 +57,7 @@ export function ConferenciaNotasAgente({ apiUrl, aoConfirmar }: {
       }
 
       try {
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${apiUrl}/recebimentos-compra/notas-pendentes?pagina=${pagina}`,
           {
             headers: { Authorization: `Bearer ${token}` },
@@ -73,7 +75,7 @@ export function ConferenciaNotasAgente({ apiUrl, aoConfirmar }: {
         }
         if (!resposta.ok) throw new Error("Falha na consulta.");
         const dados: Omit<Resultado, "categorias"> = await resposta.json();
-        const respostaCategorias = await fetch(apiUrl + "/categorias", {
+        const respostaCategorias = await fetchAutenticado(apiUrl + "/categorias", {
           headers: { Authorization: "Bearer " + token },
           cache: "no-store",
           signal: controlador.signal,
@@ -120,7 +122,7 @@ export function ConferenciaNotasAgente({ apiUrl, aoConfirmar }: {
     setAviso("");
 
     try {
-      const resposta = await fetch(
+      const resposta = await fetchAutenticado(
         `${apiUrl}/recebimentos-compra/notas-pendentes/${encodeURIComponent(id)}/vinculos`,
         {
           headers: { Authorization: `Bearer ${token}` },
@@ -179,10 +181,34 @@ export function ConferenciaNotasAgente({ apiUrl, aoConfirmar }: {
   }
 
   function carregarPagina(novaPagina: number) {
+    // Fecha a nota anterior quando a listagem e recarregada.
+    // Evita manter um formulario de uma consulta antiga.
+    setAberta(null);
     setResultado(null);
     setErro("");
     setPagina(novaPagina);
     setTentativa((atual) => atual + 1);
+  }
+
+  /**
+   * Protege alteracoes ainda nao salvas durante a navegacao.
+   * A confirmacao permite cancelar a atualizacao.
+   */
+  function navegarPeloUsuario(novaPagina: number) {
+    if (abrindoId !== null || reprocessando) return;
+
+    if (
+      aberta !== null &&
+      !window.confirm(
+        "Existe uma conferencia aberta. Continuar descartara " +
+        "as alteracoes nao salvas. Deseja continuar?"
+      )
+    ) {
+      return;
+    }
+
+    setAviso("");
+    carregarPagina(novaPagina);
   }
 
   return (
@@ -251,15 +277,15 @@ export function ConferenciaNotasAgente({ apiUrl, aoConfirmar }: {
 
         <nav className={styles.paginacao} aria-label="Paginação de notas pendentes">
           <button type="button" className={painel.secundario}
-            disabled={reprocessando || !resultado || pagina === 1}
-            onClick={() => carregarPagina(pagina - 1)}>Anterior</button>
+            disabled={reprocessando || abrindoId !== null || !resultado || pagina === 1}
+            onClick={() => navegarPeloUsuario(pagina - 1)}>Anterior</button>
           <span>Página {pagina}</span>
           <button type="button" className={painel.secundario}
-            disabled={reprocessando || !resultado?.temProxima}
-            onClick={() => carregarPagina(pagina + 1)}>Próxima</button>
+            disabled={reprocessando || abrindoId !== null || !resultado?.temProxima}
+            onClick={() => navegarPeloUsuario(pagina + 1)}>Próxima</button>
           <button type="button" className={painel.secundario}
-            disabled={reprocessando || (!resultado && !erro)}
-            onClick={() => carregarPagina(pagina)}>Atualizar notas</button>
+            disabled={reprocessando || abrindoId !== null || (!resultado && !erro)}
+            onClick={() => navegarPeloUsuario(pagina)}>Atualizar notas</button>
         </nav>
       </section>
 

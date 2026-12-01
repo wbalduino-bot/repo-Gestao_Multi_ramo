@@ -1,5 +1,8 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
+import { nomeProdutoEmCaixaAlta } from "../componentes/nome-produto";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { identidadeVenda } from "./operacao-venda";
 
@@ -37,7 +40,7 @@ export function EstornosVendaPainel({ vendaId, itens, onConcluido }: {
   const atualizarHistorico = useCallback(async () => {
     const token = sessionStorage.getItem("gestao.accessToken");
     if (!token) throw new Error("Sessao expirada. Entre novamente.");
-    const resposta = await fetch(`${API_URL}/vendas/${encodeURIComponent(vendaId)}/estornos`, {
+    const resposta = await fetchAutenticado(`${API_URL}/vendas/${encodeURIComponent(vendaId)}/estornos`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store",
       signal: AbortSignal.timeout(10000),
@@ -50,29 +53,33 @@ export function EstornosVendaPainel({ vendaId, itens, onConcluido }: {
 
   useEffect(() => {
     let ativo = true;
-    try {
-      const token = sessionStorage.getItem("gestao.accessToken");
-      if (!token) throw new Error("Sessao expirada. Entre novamente.");
-      const cache = sessionStorage.getItem(chavePendente(token, vendaId));
-      if (cache) {
-        const dados: unknown = JSON.parse(cache);
-        if (!dados || typeof dados !== "object" ||
-            (dados as Pedido).vendaId !== vendaId ||
-            typeof (dados as Pedido).chaveOperacao !== "string" ||
-            !Array.isArray((dados as Pedido).itens)) {
-          throw new Error("Tentativa pendente invalida. Consulte o suporte antes de operar novamente.");
+    // Recupera a tentativa persistida antes de habilitar o formulario de estorno.
+    queueMicrotask(() => {
+      if (!ativo) return;
+      try {
+        const token = sessionStorage.getItem("gestao.accessToken");
+        if (!token) throw new Error("Sessao expirada. Entre novamente.");
+        const cache = sessionStorage.getItem(chavePendente(token, vendaId));
+        if (cache) {
+          const dados: unknown = JSON.parse(cache);
+          if (!dados || typeof dados !== "object" ||
+              (dados as Pedido).vendaId !== vendaId ||
+              typeof (dados as Pedido).chaveOperacao !== "string" ||
+              !Array.isArray((dados as Pedido).itens)) {
+            throw new Error("Tentativa pendente invalida. Consulte o suporte antes de operar novamente.");
+          }
+          setPendente(dados as Pedido);
+          setJustificativa((dados as Pedido).justificativa);
+          setBloqueado(true);
         }
-        setPendente(dados as Pedido);
-        setJustificativa((dados as Pedido).justificativa);
+      } catch (e) {
+        setErro(e instanceof Error ? e.message : "Nao foi possivel recuperar o estorno pendente.");
         setBloqueado(true);
       }
-    } catch (e) {
-      setErro(e instanceof Error ? e.message : "Nao foi possivel recuperar o estorno pendente.");
-      setBloqueado(true);
-    }
-    atualizarHistorico().catch((e: unknown) => {
-      if (ativo) setErro(e instanceof Error ? e.message : "Erro ao consultar os estornos.");
-    }).finally(() => { if (ativo) setCarregando(false); });
+      atualizarHistorico().catch((e: unknown) => {
+        if (ativo) setErro(e instanceof Error ? e.message : "Erro ao consultar os estornos.");
+      }).finally(() => { if (ativo) setCarregando(false); });
+    });
     return () => { ativo = false; };
   }, [atualizarHistorico, vendaId]);
 
@@ -105,12 +112,12 @@ export function EstornosVendaPainel({ vendaId, itens, onConcluido }: {
           const texto = (quantidades[i.id] ?? "").trim().replace(",", ".");
           if (!texto) return [];
           if (!/^\d{1,11}(?:\.\d{1,3})?$/.test(texto)) {
-            throw new Error(`Quantidade invalida para ${i.produto.nome}.`);
+            throw new Error(`Quantidade invalida para ${nomeProdutoEmCaixaAlta(i.produto.nome)}.`);
           }
           const quantidade = Number(texto);
           if (quantidade === 0) return [];
           if (quantidade < 0 || quantidade > estoqueDisponivel(i)) {
-            throw new Error(`Quantidade acima do disponivel para ${i.produto.nome}.`);
+            throw new Error(`Quantidade acima do disponivel para ${nomeProdutoEmCaixaAlta(i.produto.nome)}.`);
           }
           return [{ itemVendaId: i.id, quantidade }];
         });
@@ -121,7 +128,7 @@ export function EstornosVendaPainel({ vendaId, itens, onConcluido }: {
         setPendente(pedido);
       }
       setEnviando(true);
-      const resposta = await fetch(`${API_URL}/vendas/${encodeURIComponent(vendaId)}/estornos`, {
+      const resposta = await fetchAutenticado(`${API_URL}/vendas/${encodeURIComponent(vendaId)}/estornos`, {
         method: "POST",
         headers: { ...cabecalho, Authorization: `Bearer ${token}` },
         // Nao enviar vendaId no JSON: o ID ja faz parte da URL e o DTO e estrito.
@@ -138,8 +145,8 @@ export function EstornosVendaPainel({ vendaId, itens, onConcluido }: {
         const mensagem = erroHttp && typeof erroHttp === "object" && "message" in erroHttp
           ? String((erroHttp as { message: unknown }).message)
           : `HTTP ${resposta.status}`;
-        // Apenas erro definitivo de entrada/autorizacao permite editar novamente.
-        if ([400, 401, 403, 404, 422].includes(resposta.status)) {
+        // Sessão expirada não descarta uma tentativa de estorno possivelmente confirmada.
+        if ([400, 403, 404, 422].includes(resposta.status)) {
           sessionStorage.removeItem(chave);
           setPendente(null);
           setBloqueado(false);
@@ -173,14 +180,14 @@ export function EstornosVendaPainel({ vendaId, itens, onConcluido }: {
             {historico.map((estorno) => <div key={estorno.id} style={{ marginBottom: 8 }}>
               <strong>{new Date(estorno.criadoEm).toLocaleString("pt-BR")}: {moeda.format(estorno.valorEstornado)}</strong>
               <p>{estorno.justificativa}</p>
-              <small>{estorno.itens.map((i) => `${quantidadeFormatada.format(i.quantidade)} de ${itens.find((v) => v.id === i.itemVendaId)?.produto.nome ?? i.itemVendaId}`).join(", ")}</small>
+              <small>{estorno.itens.map((i) => `${quantidadeFormatada.format(i.quantidade)} de ${(itens.find((v) => v.id === i.itemVendaId)?.produto.nome?.toLocaleUpperCase("pt-BR") ?? i.itemVendaId)}`).join(", ")}</small>
             </div>)}
           </div>}
           <form onSubmit={confirmar}>
             <h5>Selecionar itens para estornar</h5>
             {itens.map((item) => <div key={item.id} style={{ display: "flex", flexWrap: "wrap", alignItems: "center", gap: 12, marginBottom: 10 }}>
               <label htmlFor={`estorno-${item.id}`} style={{ flex: "1 1 200px" }}>
-                {item.produto.nome} — Disponivel: {quantidadeFormatada.format(estoqueDisponivel(item))}
+                {nomeProdutoEmCaixaAlta(item.produto.nome)} — Disponivel: {quantidadeFormatada.format(estoqueDisponivel(item))}
               </label>
               <input id={`estorno-${item.id}`} type="text" inputMode="decimal" placeholder="Quantidade" style={{ width: 120 }}
                 value={quantidades[item.id] ?? ""} disabled={enviando || bloqueado || estoqueDisponivel(item) <= 0}

@@ -6,11 +6,10 @@
  * Remove o token e os dados básicos da sessão antes de
  * encaminhar o usuário para a tela de login.
  *
- * O encerramento remove a sessão do navegador. Como o backend
- * utiliza JWT, a invalidação imediata de um token já emitido
- * exige um mecanismo adicional no servidor.
+ * O encerramento revoga a sessão no servidor antes de limpar o navegador.
  */
 
+import { sairSessao } from "./sessao-api";
 import { useRouter } from "next/navigation";
 import type { ReactNode } from "react";
 
@@ -26,9 +25,9 @@ export function BotaoSair({
   const router = useRouter();
 
   // Encerra a sessão armazenada neste navegador.
-  function sair() {
-    sessionStorage.removeItem("gestao.accessToken");
-    sessionStorage.removeItem("gestao.usuario");
+  async function sair() {
+    try { await sairSessao('empresa'); }
+    catch { window.alert('Não foi possível confirmar o logout. Verifique a conexão e tente novamente.'); return; }
 
     // Retorna à tela de login sem manter a sessão no navegador.
     router.replace("/");

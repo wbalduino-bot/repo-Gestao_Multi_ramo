@@ -24,6 +24,7 @@ import { AplicacaoLogger } from '../logging/logger.service.js';
 import { LoginDto } from './dto/login.dto.js';
 import { TrocarSenhaInicialDto } from './dto/trocar-senha-inicial.dto.js';
 
+import { SessaoService } from './sessao.service.js';
 import { LoginRateLimitService } from './login-rate-limit.service.js';
 
 import type { ReservaTentativaLogin } from './login-rate-limit.service.js';
@@ -68,6 +69,7 @@ export class AuthService {
     private readonly auditoria: AuditoriaService,
     private readonly aplicacaoLogger: AplicacaoLogger,
     private readonly loginRateLimit: LoginRateLimitService,
+    private readonly sessoes: SessaoService,
   ) {}
 
   /**
@@ -221,6 +223,7 @@ export class AuthService {
           modalidadeAcesso: true,
           trialIniciadoEm: true,
           trialTerminaEm: true,
+          versaoSessao: true,
         },
       });
 
@@ -318,6 +321,11 @@ export class AuthService {
         perfil: usuario.perfil,
       };
 
+      // Uma autorização de primeiro acesso jamais cria uma sessão renovável.
+      const credencial = usuario.deveTrocarSenha ? null : await this.sessoes.criar({
+        tipo: 'EMPRESA', ...payload, versao: usuario.versaoSessao, versaoEmpresa: empresa.versaoSessao,
+      });
+
       // A autorização inicial não contém as permissões de uma sessão empresarial.
       const sessao = usuario.deveTrocarSenha
         ? {
@@ -334,7 +342,8 @@ export class AuthService {
             expiresIn: VALIDADE_PRIMEIRO_ACESSO,
           }
         : {
-            accessToken: await this.jwtService.signAsync(payload),
+            accessToken: await this.jwtService.signAsync({ ...payload, sid: credencial!.sid, sessaoExp: credencial!.sessaoExp }),
+            credencial: credencial!,
             tokenType: 'Bearer',
             expiresIn: 900,
             usuario: {

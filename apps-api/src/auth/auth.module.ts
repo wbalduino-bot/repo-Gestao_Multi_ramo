@@ -6,6 +6,8 @@ import { AuditoriaModule } from '../auditoria/auditoria.module.js';
 import { RedisModule } from '../redis/redis.module.js';
 
 // Importa o controller responsável pela rota de login.
+import { SessaoService } from './sessao.service.js';
+import { SessaoController } from './sessao.controller.js';
 import { AuthController } from './auth.controller.js';
 
 // Importa o serviço que valida credenciais, registra auditoria e gera tokens.
@@ -65,11 +67,12 @@ import { JwtAuthGuard } from './strategies/jwt.strategy.js';
   ],
 
   // Registra o endpoint responsável pelo login empresarial.
-  controllers: [AuthController],
+  controllers: [AuthController, SessaoController],
 
   providers: [
     // Executa a autenticação e as regras de negócio do login.
     AuthService,
+    SessaoService,
 
     // Valida os tokens JWT nas rotas protegidas.
     JwtAuthGuard,
@@ -79,6 +82,6 @@ import { JwtAuthGuard } from './strategies/jwt.strategy.js';
   ],
 
   // Permite que outros módulos utilizem o serviço JWT.
-  exports: [JwtModule, LoginRateLimitService],
+  exports: [JwtModule, LoginRateLimitService, SessaoService],
 })
 export class AuthModule {}

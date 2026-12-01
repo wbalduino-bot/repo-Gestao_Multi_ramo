@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 /**
  * Dashboard operacional do Gestão Comercial Multi-Ramo.
  *
@@ -13,6 +15,7 @@
  * - As consultas utilizam o JWT e respeitam a empresa autenticada.
  */
 
+import { nomeProdutoEmCaixaAlta } from "../componentes/nome-produto";
 import Link from "next/link";
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
@@ -229,33 +232,39 @@ const [criterioRanking, setCriterioRanking] =
  * A leitura ocorre no navegador, após a montagem do componente.
  */
 useEffect(() => {
-  try {
-    const usuarioSalvo = sessionStorage.getItem("gestao.usuario");
+  // Sincroniza dados externos do navegador apos a montagem; ignora efeitos descartados.
+  let ativo = true;
+  queueMicrotask(() => {
+    if (!ativo) return;
+    try {
+      const usuarioSalvo = sessionStorage.getItem("gestao.usuario");
 
-    if (usuarioSalvo) {
-      const usuario = JSON.parse(usuarioSalvo) as {
-        empresaNome?: unknown;
-        perfil?: unknown;
-      };
+      if (usuarioSalvo) {
+        const usuario = JSON.parse(usuarioSalvo) as {
+          empresaNome?: unknown;
+          perfil?: unknown;
+        };
 
-      if (
-        typeof usuario.empresaNome === "string" &&
-        usuario.empresaNome.trim().length > 0
-      ) {
-        setNomeEmpresa(usuario.empresaNome.trim());
+        if (
+          typeof usuario.empresaNome === "string" &&
+          usuario.empresaNome.trim().length > 0
+        ) {
+          setNomeEmpresa(usuario.empresaNome.trim());
+        }
+
+        if (typeof usuario.perfil === "string") {
+          setPerfilUsuario(usuario.perfil);
+        }
       }
-
-      if (typeof usuario.perfil === "string") {
-        setPerfilUsuario(usuario.perfil);
-      }
+    } catch {
+      // Uma sessão inválida nunca habilita acesso gerencial.
+      setNomeEmpresa("Empresa autenticada");
+      setPerfilUsuario(null);
+    } finally {
+      setSessaoCarregada(true);
     }
-  } catch {
-    // Uma sessão inválida nunca habilita acesso gerencial.
-    setNomeEmpresa("Empresa autenticada");
-    setPerfilUsuario(null);
-  } finally {
-    setSessaoCarregada(true);
-  }
+  });
+  return () => { ativo = false; };
 }, []);
 
   /**
@@ -267,12 +276,8 @@ useEffect(() => {
   if (!sessaoCarregada) return;
 
   // Funcionários não consultam o endpoint financeiro.
-  if (!acessoGerencial) {
-    setAnaliseDashboard(null);
-    setErroAnalise("");
-    setCarregandoAnalise(false);
-    return;
-  }
+  // Sem permissao, os dados financeiros iniciais permanecem vazios.
+  if (!acessoGerencial) return;
 
   let componenteAtivo = true;
   const controlador = new AbortController();
@@ -292,7 +297,7 @@ useEffect(() => {
     }
 
     try {
-      const resposta = await fetch(
+      const resposta = await fetchAutenticado(
         `${API_URL}/vendas/dashboard/analise`,
         {
           method: "GET",
@@ -415,12 +420,8 @@ useEffect(() => {
     if (!sessaoCarregada) return;
 
     // Perfis operacionais não consultam o resumo financeiro.
-    if (!acessoGerencial) {
-      setResumoVendas(null);
-      setErroVendas("");
-      setCarregandoVendas(false);
-      return;
-    }
+    // O perfil e carregado na montagem; sem permissao nao ha consulta financeira.
+    if (!acessoGerencial) return;
 
     let componenteAtivo = true;
     const controlador = new AbortController();
@@ -438,7 +439,7 @@ useEffect(() => {
       }
 
       try {
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${API_URL}/vendas/dashboard/resumo`,
           {
             method: "GET",
@@ -580,7 +581,7 @@ useEffect(() => {
       }
 
       try {
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${API_URL}/vendas/dashboard/atividades-recentes`,
           {
             method: "GET",
@@ -669,7 +670,7 @@ useEffect(() => {
       }
 
       try {
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${API_URL}/produtos/resumo-estoque`,
           {
             method: "GET",
@@ -1436,7 +1437,7 @@ const maiorValorRankingProduto = Math.max(
 									                                        overflowWrap: "anywhere",
                                     }}
                                   >
-                                    {alerta.nome}
+                                    {nomeProdutoEmCaixaAlta(alerta.nome)}
                                   </strong>
                                   <small
                                     style={{
@@ -1741,7 +1742,7 @@ const maiorValorRankingProduto = Math.max(
                                 </span>
                         
                                 <div className={styles.productRankingName}>
-                                  <strong>{produto.nome}</strong>
+                                  <strong>{nomeProdutoEmCaixaAlta(produto.nome)}</strong>
                                   <small>SKU: {produto.sku}</small>
                                 </div>
                               </div>
@@ -1756,7 +1757,7 @@ const maiorValorRankingProduto = Math.max(
                             <div
                               className={styles.rankingTrack}
                               role="progressbar"
-                              aria-label={`Posição relativa de ${produto.nome} no ranking`}
+                              aria-label={`Posição relativa de ${nomeProdutoEmCaixaAlta(produto.nome)} no ranking`}
                               aria-valuemin={0}
                               aria-valuemax={100}
                               aria-valuenow={Math.round(percentualBarra)}

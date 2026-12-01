@@ -1,3 +1,4 @@
+import { SessaoService } from '../sessao.service.js';
 
 import { Test, TestingModule } from '@nestjs/testing';
 import {
@@ -13,6 +14,7 @@ import { PrismaService } from '../../prisma/prisma.service.js';
 // Testa a validação do token e a situação atual do usuário no banco.
 describe('JwtAuthGuard', () => {
   let guard: JwtAuthGuard;
+  const sessoesMock = { validar: vi.fn(async () => undefined) };
 
   // Simula a validação do token JWT, sem utilizar um token real.
   const jwtMock = {
@@ -28,6 +30,7 @@ describe('JwtAuthGuard', () => {
 
   // Payload padrão de um token válido da empresa 1.
   const payloadValido = {
+    sid: '11111111-1111-4111-8111-111111111111',
     sub: 'usuario-1',
     empresaId: 'empresa-1',
     perfil: 'GERENTE',
@@ -35,10 +38,11 @@ describe('JwtAuthGuard', () => {
 
   // Registro fictício de um usuário ativo no banco de dados.
   const usuarioAtivo = {
+    versaoSessao: 0,
     id: 'usuario-1',
     empresaId: 'empresa-1',
     perfil: 'GERENTE',
-    empresa: { modalidadeAcesso: 'DEFINITIVO', trialIniciadoEm: null, trialTerminaEm: null },
+    empresa: { versaoSessao: 0, modalidadeAcesso: 'DEFINITIVO', trialIniciadoEm: null, trialTerminaEm: null },
   };
 
   // Simula uma requisição HTTP com o cabeçalho de autenticação.
@@ -66,6 +70,7 @@ describe('JwtAuthGuard', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         JwtAuthGuard,
+        { provide: SessaoService, useValue: sessoesMock },
         {
           provide: JwtService,
           useValue: jwtMock,
@@ -131,14 +136,15 @@ describe('JwtAuthGuard', () => {
         id: true,
         empresaId: true,
         perfil: true,
-        empresa: { select: { modalidadeAcesso: true, trialIniciadoEm: true, trialTerminaEm: true } },
+        versaoSessao: true,
+        empresa: { select: { versaoSessao: true, modalidadeAcesso: true, trialIniciadoEm: true, trialTerminaEm: true } },
       },
     });
 
     // Confirma que a requisição recebe a identidade validada pelo banco.
     expect(
       contexto.switchToHttp().getRequest().user,
-    ).toEqual(payloadValido);
+    ).toEqual({ sub: payloadValido.sub, empresaId: payloadValido.empresaId, perfil: payloadValido.perfil });
   });
 
   it('deve rejeitar token inválido ou expirado', async () => {
@@ -242,7 +248,8 @@ describe('JwtAuthGuard', () => {
         id: true,
         empresaId: true,
         perfil: true,
-        empresa: { select: { modalidadeAcesso: true, trialIniciadoEm: true, trialTerminaEm: true } },
+        versaoSessao: true,
+        empresa: { select: { versaoSessao: true, modalidadeAcesso: true, trialIniciadoEm: true, trialTerminaEm: true } },
       },
     });
   });

@@ -53,6 +53,8 @@ enum ModalidadeAcessoEmpresa {
 }
 
 model Empresa {
+  // Versão incrementada no banco quando credenciais ou autorização mudam.
+  versaoSessao Int @default(0)
   modalidadeAcesso ModalidadeAcessoEmpresa @default(DEFINITIVO)
   trialIniciadoEm DateTime? @db.Timestamptz(3)
   trialTerminaEm DateTime? @db.Timestamptz(3)
@@ -70,6 +72,12 @@ model Empresa {
   saldosEstoque        SaldoEstoque[]
   movimentacoesEstoque MovimentacaoEstoque[]
   vendas               Venda[]
+  mesas                Mesa[]
+  comandas             Comanda[]
+  operacoesPagamento   OperacaoPagamento[]
+
+  // Recebimentos manuais independentes de adquirentes.
+  recebimentosManuaisComanda RecebimentoManualComanda[]
   estornosVenda        EstornoVenda[]
   fechamentosCaixa     FechamentoCaixa[]
 
@@ -79,6 +87,10 @@ model Empresa {
 
   arquivosNotasCompra ArquivoNotaCompra[]
 
+  pedidos Pedido[]
+
+  // Funcionalidades opcionais contratadas por empresa.
+  modulos EmpresaModulo[]
 }
 
 
@@ -119,6 +131,8 @@ model ConfiguracaoFiscalEmpresa {
 }
 
 model Usuario {
+  // Versão incrementada no banco quando credenciais ou autorização mudam.
+  versaoSessao Int @default(0)
   id        String       @id @default(uuid()) @db.Uuid
   empresaId String       @db.Uuid
   nome      String
@@ -131,11 +145,24 @@ model Usuario {
 
   empresa Empresa @relation(fields: [empresaId], references: [id])
   vendas  Venda[] @relation("VendasDoUsuario")
+  comandasAbertas Comanda[] @relation("ComandasAbertas")
+
+  // Historico de atendimentos encerrados pelo operador.
+  comandasEncerradas Comanda[] @relation("ComandasEncerradas")
+  operacoesPagamento OperacaoPagamento[]
+
+  // Operacoes manuais iniciadas pelo usuario.
+  recebimentosManuaisIniciados RecebimentoManualComanda[] @relation("RecebimentosManuaisIniciados")
+
+  // Operacoes concluidas ou liberadas pelo usuario.
+  recebimentosManuaisFinalizados RecebimentoManualComanda[] @relation("RecebimentosManuaisFinalizados")
   vendasAutorizadas Venda[] @relation("DescontosAutorizados")
   estornosVenda EstornoVenda[]
   fechamentosCaixa FechamentoCaixa[]
 
+  pedidosLancados Pedido[] @relation("PedidosLancados")
   @@unique([empresaId, email])
+  @@unique([empresaId, id])
   @@index([empresaId])
 }
 
@@ -166,6 +193,14 @@ model Unidade {
   @@unique([empresaId, codigo])
 }
 
+// Destino operacional do item da comanda.
+// ENTREGA_DIRETA nao exige preparo.
+enum DestinoProducao {
+  ENTREGA_DIRETA
+  CHURRASQUEIRA
+  COZINHA
+}
+
 model Produto {
   id           String   @id @default(uuid()) @db.Uuid
   empresaId    String   @db.Uuid
@@ -180,6 +215,8 @@ model Produto {
   perecivel    Boolean  @default(false)
   peso         Decimal? @db.Decimal(12, 3)
   ativo        Boolean  @default(true)
+  // Destino atual configurado no cadastro do produto.
+  destinoProducao DestinoProducao @default(ENTREGA_DIRETA)
   criadoEm     DateTime @default(now())
   atualizadoEm DateTime @updatedAt
 
@@ -187,7 +224,11 @@ model Produto {
 
   saldoEstoque  SaldoEstoque?
   movimentacoes MovimentacaoEstoque[]
-  itensVenda    ItemVenda[]
+  itensVenda    ItemVenda[] @relation("ItensVendaProdutoConvencional")
+
+  // Relacionamento inverso que representa a protecao
+  // composta entre empresa, produto e item vendido.
+  itensVendaEmpresa ItemVenda[] @relation("ItensVendaProdutoEmpresa")
 
   lotes LoteEstoque[]
 
@@ -195,6 +236,7 @@ model Produto {
 
   vinculosFornecedorCompra VinculoProdutoFornecedorCompra[]
 
+  itensPedido ItemPedido[]
   @@unique([empresaId, id])
   @@unique([empresaId, sku])
   @@index([empresaId, nome])
@@ -242,6 +284,10 @@ model MovimentacaoEstoque {
   itemRecebimentoCompra ItemRecebimentoCompra?
   itensEstorno ItemEstornoVenda[]
 
+  // Permite identificar diretamente o item vendido
+  // sem depender apenas da referencia geral da venda.
+  itemVenda ItemVenda? @relation("SaidaItemVenda")
+
   @@unique([empresaId, produtoId, id])
 
   @@index([empresaId, produtoId, criadoEm])
@@ -271,12 +317,24 @@ model Venda {
   empresa Empresa     @relation(fields: [empresaId], references: [id])
   usuario Usuario     @relation("VendasDoUsuario", fields: [usuarioId], references: [id])
   autorizadorDesconto Usuario? @relation("DescontosAutorizados", fields: [autorizadorDescontoId], references: [id], onDelete: Restrict)
-  itens   ItemVenda[]
+  itens   ItemVenda[] @relation("ItensVendaConvencional")
+
+  // Relacionamento inverso da chave empresarial composta.
+  // Nao substitui a colecao historica utilizada pelo PDV.
+  itensEmpresa ItemVenda[] @relation("ItensVendaEmpresa")
   estornos EstornoVenda[]
+  operacoesPagamento OperacaoPagamento[]
+
+  // Vendas convencionais do PDV nao exigem comanda.
+  comanda Comanda? @relation("VendaDaComanda")
+
+  // Rastreabilidade do recebimento manual da comanda.
+  recebimentoManualComanda RecebimentoManualComanda? @relation("VendaRecebimentoManualComanda")
 
   @@index([empresaId, criadoEm])
   @@index([usuarioId, criadoEm])
   @@unique([empresaId, chaveOperacao])
+  @@unique([empresaId, id])
   @@index([autorizadorDescontoId])
 }
 
@@ -329,17 +387,53 @@ model ItemVenda {
   id            String   @id @default(uuid()) @db.Uuid
   vendaId       String   @db.Uuid
   produtoId     String   @db.Uuid
+
+  // Campo transitorio para preparar o isolamento composto.
+  // Vendas anteriores permanecem compativeis durante a migracao.
+  empresaId String? @db.Uuid
+
+  // Origem historica do item faturado pela comanda.
+  itemPedidoId String? @db.Uuid
+
+  // Saida original de estoque associada ao item vendido.
+  movimentacaoEstoqueId String? @db.Uuid
+
   quantidade    Decimal  @db.Decimal(14, 3)
   precoUnitario Decimal  @db.Decimal(12, 2)
   custoUnitario Decimal? @db.Decimal(18, 6)
   subtotal      Decimal  @db.Decimal(14, 2)
 
-  venda   Venda   @relation(fields: [vendaId], references: [id])
-  produto Produto @relation(fields: [produtoId], references: [id])
+  // Relacionamentos convencionais preservados para
+  // compatibilidade com o PDV e as vendas anteriores.
+  venda   Venda   @relation("ItensVendaConvencional", fields: [vendaId], references: [id])
+  produto Produto @relation("ItensVendaProdutoConvencional", fields: [produtoId], references: [id])
+
+  // Representa a protecao empresarial ja instalada no SQL.
+  // O relacionamento permanece opcional enquanto existirem
+  // registros anteriores sem empresaId no ItemVenda.
+  vendaEmpresa Venda? @relation("ItensVendaEmpresa", fields: [empresaId, vendaId], references: [empresaId, id], onDelete: Restrict, onUpdate: Cascade, map: "ItemVenda_empresaId_vendaId_fkey")
+
+  // Garante que o produto associado ao item pertence
+  // a mesma empresa quando empresaId estiver informado.
+  produtoEmpresa Produto? @relation("ItensVendaProdutoEmpresa", fields: [empresaId, produtoId], references: [empresaId, id], onDelete: Restrict, onUpdate: Cascade, map: "ItemVenda_empresaId_produtoId_fkey")
   estornos ItemEstornoVenda[]
 
-  // Cada produto aparece uma vez por venda.
-  @@unique([vendaId, produtoId])
+  // Relacionamento composto impede vincular a origem
+  // a um item de pedido pertencente a outra empresa.
+  itemPedido ItemPedido? @relation("OrigemItemVenda", fields: [empresaId, itemPedidoId], references: [empresaId, id], onDelete: Restrict)
+
+  // A movimentacao deve pertencer a mesma empresa
+  // e ao mesmo produto do item vendido.
+  movimentacaoEstoque MovimentacaoEstoque? @relation("SaidaItemVenda", fields: [empresaId, produtoId, movimentacaoEstoqueId], references: [empresaId, produtoId, id], onDelete: Restrict)
+
+  // Impede reutilizar a mesma origem ou saida de estoque.
+  @@unique([empresaId, itemPedidoId])
+  @@unique([empresaId, produtoId, movimentacaoEstoqueId])
+
+  // A unicidade dos produtos do PDV convencional
+  // permanece protegida por indice parcial no PostgreSQL.
+  // Itens de comandas possuem origens historicas distintas.
+  @@index([vendaId, produtoId])
   @@index([produtoId])
 }
 
@@ -364,6 +458,8 @@ model FechamentoCaixa {
 }
 
 model AdministradorPlataforma {
+  // Versão incrementada no banco quando credenciais ou autorização mudam.
+  versaoSessao Int @default(0)
   id        String   @id @default(uuid()) @db.Uuid
   nome      String
   email     String   @unique
@@ -526,6 +622,22 @@ enum StatusArquivoNotaCompra {
   FALHA
 }
 
+/// Canal de entrada do documento, independente da origem do recebimento comercial.
+enum OrigemArquivoNotaCompra {
+  MONITOR_LOCAL
+  UPLOAD_WEB
+}
+
+/// Adaptador responsável pela guarda privada do documento original.
+enum ArmazenamentoArquivoNotaCompra {
+  LOCAL_PRIVADO
+  S3
+}
+
+/// Documento de compra e prévia de extração, isolados por empresa.
+/// PROCESSADO indica que o fluxo existente confirmou o recebimento.
+/// Os campos de reserva preparam o processamento assíncrono, cuja lógica será
+/// implementada em etapa posterior. O histórico de falhas usará EventoAuditoria.
 model ArquivoNotaCompra {
   id            String                  @id @default(uuid()) @db.Uuid
   empresaId     String                  @db.Uuid
@@ -536,10 +648,42 @@ model ArquivoNotaCompra {
   status        StatusArquivoNotaCompra @default(PENDENTE)
   criadoEm      DateTime                @default(now())
 
+  /// Nulo preserva a origem desconhecida dos registros anteriores ao upload.
+  origemArquivo OrigemArquivoNotaCompra?
+
+  /// A migração exige os três campos de armazenamento nulos ou preenchidos juntos.
+  /// A autorização de acesso ao objeto deverá considerar a empresa proprietária.
+  armazenamento           ArmazenamentoArquivoNotaCompra?
+  /// Bucket ou identificador lógico de uma raiz local autorizada, sem credenciais.
+  repositorioArmazenamento String?
+  /// Chave interna gerada pelo servidor. O contrato futuro exige original imutável.
+  chaveArmazenamento       String?
+
+  /// Identificador histórico sem FK. O serviço deverá validar usuário e empresa
+  /// na criação, preservando a referência mesmo após eventual exclusão da conta.
+  enviadoPorId String? @db.Uuid
+  /// Tipo detectado e validado pelo servidor. Nulo indica ausência dessa validação.
+  mimeType     String? @db.VarChar(100)
+
+  /// Contará reservas concedidas, inclusive interrompidas. A migração impede negativos.
+  tentativasProcessamento   Int       @default(0)
+  /// Instante de liberação da tarefa. Nulo mantém registros legados fora da nova fila.
+  processamentoDisponivelEm DateTime?
+  /// Identifica a tentativa proprietária da reserva. O processador deverá conferir
+  /// esse token ao publicar resultados para rejeitar tentativas já substituídas.
+  processamentoToken        String?   @db.Uuid
+  /// Prazo para recuperação após interrupção. A migração exige presença conjunta
+  /// com o token. A reserva e sua renovação deverão ser realizadas atomicamente.
+  processamentoExpiraEm     DateTime?
+
   empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
 
   @@unique([empresaId, sha256])
   @@index([empresaId, status, criadoEm])
+  // Seleção interna de tarefas por estado e instante de liberação.
+  @@index([status, processamentoDisponivelEm], map: "ArquivoNotaCompra_fila_idx")
+  // Localização de reservas expiradas para recuperação pelo processador.
+  @@index([status, processamentoExpiraEm], map: "ArquivoNotaCompra_reserva_idx")
 }
 
 model VinculoProdutoFornecedorCompra {
@@ -553,4 +697,320 @@ model VinculoProdutoFornecedorCompra {
 
   @@unique([empresaId, fornecedorCnpj, codigoFornecedor], map: "VinculoProdutoFornecedorCompra_identidade_key")
   @@index([empresaId, produtoId], map: "VinculoProdutoFornecedorCompra_produto_idx")
+}
+
+// Estados persistidos de pagamentos integrados.
+// AUTORIZADO nao equivale a venda concluida.
+enum EstadoPagamentoIntegrado {
+  CRIADO
+  PROCESSANDO
+  AUTORIZADO
+  CONFIRMADO
+  RECUSADO
+  CANCELADO
+  INCERTO
+}
+
+/**
+ * Registro financeiro independente da venda.
+ *
+ * Nenhum dado sensivel de cartao deve ser armazenado.
+ * A operacao pertence a uma unica empresa.
+ *
+ * O snapshot sera gerado e validado pelo backend.
+ */
+// Estados da operacao manual, sem presumir autorizacao bancaria.
+enum EstadoRecebimentoManualComanda {
+  RESERVADO
+  ENCERRADO
+  LIBERADO_SEM_RECEBIMENTO
+}
+
+// Registro persistente de exclusividade do recebimento.
+//
+// Nao substitui a venda definitiva, nao representa
+// uma cobranca externa e nao reserva estoque.
+//
+// Uma reserva permanece ativa ate o fechamento
+// transacional ou uma liberacao comercial autorizada.
+model RecebimentoManualComanda {
+  id        String @id @default(uuid()) @db.Uuid
+  empresaId String @db.Uuid
+  comandaId String @db.Uuid
+
+  // Identidade original da operacao.
+  usuarioId     String @db.Uuid
+  chaveOperacao String @db.Uuid
+
+  // Versao comercial conferida antes do recebimento.
+  versaoConta String @db.Char(64)
+
+  // Dados financeiros esperados, nao confirmacao bancaria.
+  formaPagamento       FormaPagamento
+  total                Decimal @db.Decimal(14, 2)
+  valorRecebidoPrevisto Decimal? @db.Decimal(14, 2)
+
+  estado EstadoRecebimentoManualComanda @default(RESERVADO)
+
+  // Venda vinculada somente apos fechamento confirmado.
+  vendaId String? @db.Uuid
+
+  // Identifica o responsavel pela conclusao da operacao.
+  finalizadoPorId String? @db.Uuid
+  finalizadoEm    DateTime?
+
+  // Justificativa obrigatoria no fluxo de liberacao.
+  motivoLiberacao String? @db.VarChar(500)
+
+  criadoEm     DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  // Todos os relacionamentos comerciais respeitam a empresa.
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+
+  comanda Comanda @relation(fields: [empresaId, comandaId], references: [empresaId, id], onDelete: Restrict)
+
+  usuario Usuario @relation("RecebimentosManuaisIniciados", fields: [empresaId, usuarioId], references: [empresaId, id], onDelete: Restrict)
+
+  finalizadoPor Usuario? @relation("RecebimentosManuaisFinalizados", fields: [empresaId, finalizadoPorId], references: [empresaId, id], onDelete: Restrict)
+
+  venda Venda? @relation("VendaRecebimentoManualComanda", fields: [empresaId, vendaId], references: [empresaId, id], onDelete: Restrict)
+
+  // A chave original nao pode identificar duas operacoes.
+  @@unique([empresaId, chaveOperacao])
+
+  // Uma venda nao pode concluir dois recebimentos manuais.
+  @@unique([empresaId, vendaId])
+
+  // Consultas operacionais e recuperacao de historico.
+  @@index([empresaId, comandaId, criadoEm])
+  @@index([empresaId, estado, criadoEm])
+  @@index([empresaId, usuarioId])
+  @@index([empresaId, finalizadoPorId])
+
+  // A migracao SQL devera acrescentar um indice unico
+  // parcial para empresaId e comandaId no estado RESERVADO.
+}
+
+model OperacaoPagamento {
+  id                  String   @id @default(uuid()) @db.Uuid
+  empresaId           String   @db.Uuid
+  usuarioId           String   @db.Uuid
+  vendaId             String?  @db.Uuid
+
+  chaveOperacao       String   @db.Uuid
+  hashRequisicao      String   @db.Char(64)
+
+  provedor            String   @db.VarChar(40)
+  terminalId          String   @db.VarChar(100)
+
+  formaPagamento      FormaPagamento
+  valorCentavos       BigInt   @db.BigInt
+  pedidoSnapshot      Json
+
+  estado              EstadoPagamentoIntegrado @default(CRIADO)
+
+  referenciaProvedor  String?  @db.VarChar(200)
+  codigoAutorizacao   String?  @db.VarChar(40)
+
+  criadoEm            DateTime @default(now())
+  atualizadoEm        DateTime @updatedAt
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+
+  usuario Usuario @relation(fields: [empresaId, usuarioId], references: [empresaId, id], onDelete: Restrict)
+
+  venda Venda? @relation(fields: [empresaId, vendaId], references: [empresaId, id], onDelete: Restrict)
+
+  @@unique([empresaId, chaveOperacao])
+  @@index([empresaId, estado, criadoEm])
+  @@index([empresaId, terminalId, criadoEm])
+  @@index([empresaId, vendaId])
+  @@index([empresaId, provedor, referenciaProvedor])
+}
+
+// Situacao do atendimento vinculado a uma mesa.
+// A comanda encerrada permanece no historico.
+enum StatusComanda {
+  ABERTA
+  ENCERRADA
+  CANCELADA
+}
+
+// Mesa pertencente a um unico estabelecimento.
+// A ocupacao sera determinada pela existencia de comanda aberta.
+model Mesa {
+  id          String   @id @default(uuid()) @db.Uuid
+  empresaId   String   @db.Uuid
+  numero      Int
+  nome        String?  @db.VarChar(80)
+  ativa       Boolean  @default(true)
+  criadoEm    DateTime @default(now())
+  atualizadoEm DateTime @updatedAt
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+
+  comandas Comanda[]
+
+  // A numeracao e independente para cada empresa.
+  @@unique([empresaId, numero])
+
+  // Permite relacionamento composto com isolamento empresarial.
+  @@unique([empresaId, id])
+
+  @@index([empresaId, ativa])
+}
+
+// Cada ocupacao da mesa possui uma comanda independente.
+// O historico nao e apagado ao encerrar o atendimento.
+model Comanda {
+  id          String        @id @default(uuid()) @db.Uuid
+  empresaId   String        @db.Uuid
+  mesaId      String        @db.Uuid
+  abertaPorId String        @db.Uuid
+  status      StatusComanda @default(ABERTA)
+  abertaEm    DateTime      @default(now())
+  encerradaEm DateTime?
+
+  // Venda gerada exclusivamente pelo fechamento comercial.
+  // Comandas abertas ou sem consumo podem nao possuir venda.
+  vendaId String? @db.Uuid
+
+  // Operador responsavel pelo encerramento do atendimento.
+  encerradaPorId String? @db.Uuid
+
+  atualizadoEm DateTime     @updatedAt
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+
+  // Impede associar a comanda a mesa de outra empresa.
+  mesa Mesa @relation(fields: [empresaId, mesaId], references: [empresaId, id], onDelete: Restrict)
+
+  // Impede vincular usuario de outro estabelecimento.
+  abertaPor Usuario @relation("ComandasAbertas", fields: [empresaId, abertaPorId], references: [empresaId, id], onDelete: Restrict)
+
+  // Impede vincular uma venda de outro estabelecimento.
+  venda Venda? @relation("VendaDaComanda", fields: [empresaId, vendaId], references: [empresaId, id], onDelete: Restrict)
+
+  // Preserva a identidade empresarial de quem encerrou a comanda.
+  encerradaPor Usuario? @relation("ComandasEncerradas", fields: [empresaId, encerradaPorId], references: [empresaId, id], onDelete: Restrict)
+
+  pedidos Pedido[]
+
+  // Historico das tentativas de recebimento manual.
+  recebimentosManuais RecebimentoManualComanda[]
+
+  // Uma venda nao pode quitar duas comandas.
+  @@unique([empresaId, vendaId])
+
+  @@index([empresaId, encerradaPorId])
+  @@unique([empresaId, id])
+  @@index([empresaId, mesaId, status])
+  @@index([empresaId, status, abertaEm])
+}
+
+// ============================================================
+// PEDIDOS VINCULADOS A COMANDAS
+// ============================================================
+
+// Situação geral do pedido durante o atendimento.
+// A evolução de estados será controlada futuramente pela API.
+enum StatusPedido {
+  REGISTRADO
+  EM_PREPARO
+  CONCLUIDO
+  CANCELADO
+}
+
+// Cada item possui situação própria para permitir
+// preparação independente pela cozinha, churrasqueira ou bar.
+enum StatusItemPedido {
+  PENDENTE
+  EM_PREPARO
+  PRONTO
+  ENTREGUE
+  CANCELADO
+}
+
+model Pedido {
+  id           String       @id @default(uuid()) @db.Uuid
+  empresaId    String       @db.Uuid
+  comandaId    String       @db.Uuid
+  lancadoPorId String       @db.Uuid
+
+  // Identifica uma tentativa de lancamento, inclusive reenvios.
+  chaveOperacao String @db.Uuid
+
+  // SHA-256 do conteudo canonico da requisicao.
+  // Impede reutilizar a chave com outro pedido.
+  hashRequisicao String @db.Char(64)
+  status       StatusPedido @default(REGISTRADO)
+  criadoEm     DateTime     @default(now())
+  atualizadoEm DateTime     @updatedAt
+
+  // Todas as relações de atendimento exigem a mesma empresa.
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+
+  comanda Comanda @relation(fields: [empresaId, comandaId], references: [empresaId, id], onDelete: Restrict)
+
+  lancadoPor Usuario @relation("PedidosLancados", fields: [empresaId, lancadoPorId], references: [empresaId, id], onDelete: Restrict)
+
+  itens ItemPedido[]
+
+  @@unique([empresaId, chaveOperacao])
+  @@unique([empresaId, id])
+  @@index([empresaId, comandaId, criadoEm])
+  @@index([empresaId, status, criadoEm])
+}
+
+model ItemPedido {
+  id            String           @id @default(uuid()) @db.Uuid
+  empresaId     String           @db.Uuid
+  pedidoId      String           @db.Uuid
+  produtoId     String           @db.Uuid
+  quantidade    Decimal          @db.Decimal(14, 3)
+  precoUnitario Decimal          @db.Decimal(12, 2)
+  custoUnitario Decimal?         @db.Decimal(18, 6)
+  subtotal      Decimal          @db.Decimal(14, 2)
+  observacao    String?          @db.VarChar(500)
+  status        StatusItemPedido @default(PENDENTE)
+  // Destino preservado no momento do lancamento.
+  destinoProducao DestinoProducao @default(ENTREGA_DIRETA)
+  criadoEm      DateTime         @default(now())
+  atualizadoEm  DateTime         @updatedAt
+
+  // O pedido e o produto devem pertencer à mesma empresa.
+  pedido Pedido @relation(fields: [empresaId, pedidoId], references: [empresaId, id], onDelete: Restrict)
+
+  produto Produto @relation(fields: [empresaId, produtoId], references: [empresaId, id], onDelete: Restrict)
+
+  // Identifica a linha de venda gerada pelo fechamento.
+  itemVenda ItemVenda? @relation("OrigemItemVenda")
+
+  // O mesmo produto pode aparecer em pedidos diferentes
+  // ou em itens separados com observações diferentes.
+  @@unique([empresaId, id])
+  @@index([empresaId, pedidoId, status])
+  @@index([empresaId, produtoId])
+}
+
+// Modulos opcionais disponibilizados pela plataforma SaaS.
+enum TipoModuloEmpresa {
+  MESAS_COMANDAS
+}
+
+// Ausencia de registro equivale a modulo desabilitado.
+// A ativacao sera controlada pelo administrador SaaS.
+model EmpresaModulo {
+  empresaId String @db.Uuid
+  modulo TipoModuloEmpresa
+  habilitado Boolean @default(false)
+  criadoEm DateTime @default(now())
+  atualizadoEm DateTime @default(now()) @updatedAt
+
+  empresa Empresa @relation(fields: [empresaId], references: [id], onDelete: Restrict)
+
+  // Uma configuracao de cada modulo por empresa.
+  @@id([empresaId, modulo])
+  @@index([modulo, habilitado])
 }

@@ -9,6 +9,7 @@ import {
 
 import {
   Prisma,
+  DestinoProducao,
   ResultadoAuditoria,
   TipoAtorAuditoria,
 } from '@prisma/client';
@@ -26,6 +27,15 @@ import { AtualizarProdutoDto } from './dto/atualizar-produto.dto.js';
 import { ListarProdutosDto } from './dto/listar-produtos.dto.js';
 import { CriarMovimentacaoEstoqueDto } from './dto/criar-movimentacao-estoque.dto.js';
 import { ListarMovimentacoesEstoqueDto } from './dto/listar-movimentacoes-estoque.dto.js';
+
+/** Padroniza apenas o nome comercial, inclusive cadastros originados de notas. */
+function normalizarNomeProduto(nome: string): string {
+  const normalizado = nome.trim().toLocaleUpperCase('pt-BR');
+  if (!normalizado || [...normalizado].length > 150) {
+    throw new BadRequestException('Informe um nome de produto com até 150 caracteres.');
+  }
+  return normalizado;
+}
 
 /**
  * Serviço responsável pelas regras de negócio dos produtos e estoques.
@@ -81,7 +91,7 @@ export class ProdutosService {
       const produto = await transacao.produto.create({
         data: {
           empresaId,
-          nome: dto.nome.trim(),
+          nome: normalizarNomeProduto(dto.nome),
           sku: dto.sku.trim().toUpperCase(),
           descricao: dto.descricao?.trim() || null,
           categoriaId: dto.categoriaId ?? null,
@@ -90,6 +100,9 @@ export class ProdutosService {
           preco: dto.preco,
           custo: dto.custo,
           perecivel: dto.perecivel ?? false,
+          // Produtos comuns nao exigem preparacao.
+          destinoProducao:
+            dto.destinoProducao ?? DestinoProducao.ENTREGA_DIRETA,
           peso: dto.peso ?? null,
         },
       });
@@ -147,6 +160,7 @@ export class ProdutosService {
             preco: produto.preco.toString(),
             custo: produto.custo.toString(),
             ativo: produto.ativo,
+            destinoProducao: produto.destinoProducao,
             quantidadeInicial: quantidadeInicial.toString(),
             estoqueMinimo: estoqueMinimo.toString(),
           },
@@ -637,6 +651,7 @@ async atualizar(
       dto.custo,
       dto.perecivel,
       dto.peso,
+      dto.destinoProducao,
     ].some((valor) => valor !== undefined);
 
     if (!recebeuCampo) {
@@ -656,7 +671,7 @@ async atualizar(
     const data: Prisma.ProdutoUncheckedUpdateInput = {};
 
     if (dto.nome !== undefined) {
-      data.nome = dto.nome.trim();
+      data.nome = normalizarNomeProduto(dto.nome);
     }
 
     if (dto.sku !== undefined) {
@@ -689,6 +704,12 @@ async atualizar(
 
     if (dto.perecivel !== undefined) {
       data.perecivel = dto.perecivel;
+    }
+
+    // Altera somente a configuracao atual do produto.
+    // Itens de pedidos anteriores nao sao modificados.
+    if (dto.destinoProducao !== undefined) {
+      data.destinoProducao = dto.destinoProducao;
     }
 
     if (dto.peso !== undefined) {
@@ -733,6 +754,7 @@ async atualizar(
           dadosAnteriores: {
             nome: produtoAnterior.nome,
             sku: produtoAnterior.sku,
+            destinoProducao: produtoAnterior.destinoProducao,
             preco: produtoAnterior.preco.toString(),
             custo: produtoAnterior.custo.toString(),
             ativo: produtoAnterior.ativo,
@@ -740,6 +762,7 @@ async atualizar(
           dadosPosteriores: {
             nome: produtoAtualizado.nome,
             sku: produtoAtualizado.sku,
+            destinoProducao: produtoAtualizado.destinoProducao,
             preco: produtoAtualizado.preco.toString(),
             custo: produtoAtualizado.custo.toString(),
             ativo: produtoAtualizado.ativo,

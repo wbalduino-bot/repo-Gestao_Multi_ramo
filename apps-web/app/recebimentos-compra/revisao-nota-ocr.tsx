@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 import { useRef, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../configuracao-fiscal/configuracao-fiscal.module.css";
@@ -80,7 +82,7 @@ export function RevisaoNotaOcr({ apiUrl, notaId, nota, aoSalvar, aoFechar }: {
         valorUnitarioNota: decimal(linha.valorUnitarioNota, 6, 12, 1),
         valorTotalItemNota: decimal(linha.valorTotalItemNota, 2, 18, 2),
       }));
-      const resposta = await fetch(
+      const resposta = await fetchAutenticado(
         `${apiUrl}/recebimentos-compra/notas-pendentes/${encodeURIComponent(notaId)}/revisar`,
         {
           method: "POST",

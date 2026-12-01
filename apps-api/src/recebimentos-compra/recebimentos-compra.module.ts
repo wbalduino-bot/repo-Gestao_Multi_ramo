@@ -9,12 +9,19 @@ import { PrismaModule } from '../prisma/prisma.module.js';
 import { ProdutosModule } from '../produtos/produtos.module.js';
 import { RecebimentosCompraController } from './recebimentos-compra.controller.js';
 import { RecebimentosCompraService } from './recebimentos-compra.service.js';
+import { UploadNotaCompraService } from './upload-nota-compra.service.js';
+import { AgendadorUploadOcrService } from './agendador-upload-ocr.service.js';
+import { UploadNotaCompraController } from './upload-nota-compra.controller.js';
 
 @Module({
   imports: [AuthModule, PrismaModule, AuditoriaModule, ProdutosModule],
-  controllers: [RecebimentosCompraController],
+  controllers: [RecebimentosCompraController, UploadNotaCompraController],
   providers: [
     RecebimentosCompraService,
+    // Disponibiliza o upload autenticado sem alterar o monitor OCR.
+    UploadNotaCompraService,
+    // Permanece desligado ate ativacao explicita no desenvolvimento.
+    AgendadorUploadOcrService,
     MonitorNotasCompraService,
     SimuladorNotasCompraService,
     JwtAuthGuard,

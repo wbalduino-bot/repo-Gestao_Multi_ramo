@@ -74,6 +74,34 @@ def extrair(conteudo):
     cnj_emitente = parser.extrair_cnpj(emitente)
     cnj_destinatario = parser.extrair_cnpj(destinatario)
 
+    # Leitura complementar exclusiva do primeiro leiaute.
+    # Executa apenas se a leitura principal nao identificou
+    # nenhum CNPJ valido e reconheceu a secao destinatario.
+    #
+    # O recorte e calibrado para este piloto, nao sendo
+    # uma regra universal para documentos de fornecedores.
+    if (
+        not cnj_destinatario
+        and re.search(r"DESTINAT", destinatario, re.IGNORECASE)
+    ):
+        leitura_direta = parser.reler_regiao(
+            imagem,
+            (1070, 1240, 2200, 1370),
+            sem_tratamento=True,
+            psm=7,
+        )
+
+        candidatos = parser.extrair_cnpj(leitura_direta)
+
+        # Nao corrige digitos nem escolhe entre documentos
+        # ambiguos. Exige um unico CNPJ matematicamente
+        # valido, distinto do emitente identificado.
+        if (
+            len(candidatos) == 1
+            and candidatos[0] not in cnj_emitente
+        ):
+            cnj_destinatario = candidatos
+
     nomes = [
         linha.strip()
         for linha in emitente.splitlines()

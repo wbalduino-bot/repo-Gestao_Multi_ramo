@@ -50,6 +50,7 @@ export default function Home() {
     try {
       const resposta = await fetch(`${API_URL}/auth/login`, {
         method: "POST",
+        credentials: "include",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ empresaId, email, senha }),
       });

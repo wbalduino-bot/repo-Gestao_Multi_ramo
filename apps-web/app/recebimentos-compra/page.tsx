@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 import { useEffect, useState } from "react";
 import { useRouter } from "next/navigation";
 import { MenuLateral } from "../componentes/menu-lateral";
@@ -8,6 +10,7 @@ import painel from "../configuracao-fiscal/configuracao-fiscal.module.css";
 import styles from "./recebimentos-compra.module.css";
 import { FormularioRecebimento } from "./formulario-recebimento";
 import { ConferenciaNotasAgente } from "./conferencia-notas-agente";
+import { UploadNotaCompra } from "./upload-nota-compra";
 
 const API_URL = (process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:3001").replace(/\/$/, "");
 
@@ -79,7 +82,7 @@ export default function RecebimentosCompraPage() {
       }
 
       try {
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${API_URL}/recebimentos-compra?pagina=${pagina}&limite=20`,
           {
             headers: { Authorization: `Bearer ${token}` },
@@ -149,6 +152,10 @@ export default function RecebimentosCompraPage() {
               <p>Acompanhe as notas recebidas e as entradas registradas no estoque.</p>
             </div>
           </header>
+
+          {autorizado && (
+            <UploadNotaCompra apiUrl={API_URL} />
+          )}
 
           {autorizado && (
             <ConferenciaNotasAgente apiUrl={API_URL} aoConfirmar={() => {

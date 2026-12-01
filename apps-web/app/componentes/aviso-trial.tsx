@@ -1,6 +1,9 @@
 "use client";
 
+import { fetchAutenticado } from "./sessao-api";
+
 import { useEffect, useState } from "react";
+import Link from "next/link";
 
 /** Aviso compartilhado das telas empresariais, atualizado pelo servidor. */
 export function AvisoTrial() {
@@ -17,7 +20,7 @@ export function AvisoTrial() {
       if (!token) return;
       consultando = true;
       try {
-        const resposta = await fetch(`${apiUrl}/usuarios/me`, {
+        const resposta = await fetchAutenticado(`${apiUrl}/usuarios/me`, {
           headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controle.signal,
         });
         const dados = await resposta.json().catch(() => null);
@@ -55,7 +58,8 @@ export function AvisoTrial() {
         <h2 id="titulo-trial-vencido">Período de teste encerrado</h2>
         <p>Entre em contato com o administrador do sistema para liberar o acesso. Seus dados estão preservados.</p>
         <button type="button" onClick={() => window.location.reload()}>Verificar liberação</button>
-        <a href="/" style={{ color: "#fff", marginLeft: 16 }}>Voltar ao login</a>
+        {/* Usa a navegação interna do Next, sem antecipar a consulta de login. */}
+        <Link href="/" prefetch={false} style={{ color: "#fff", marginLeft: 16 }}>Voltar ao login</Link>
       </section>
     </div>
   );

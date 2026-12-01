@@ -145,9 +145,49 @@ export class EstornosVendaService {
 
         const venda = await tx.venda.findFirst({
           where: { empresaId, id: idVenda },
-          include: { itens: true },
+          include: {
+            itens: true,
+            comanda: {
+              select: { id: true },
+            },
+          },
         });
         if (!venda) throw new NotFoundException('Venda nao encontrada nesta empresa.');
+
+        /*
+         * O estorno convencional restitui fisicamente
+         * as quantidades vendidas ao estoque e aos
+         * respectivos lotes originais.
+         *
+         * Essa regra nao pode ser aplicada automaticamente
+         * a produtos entregues e consumidos em comandas.
+         *
+         * Identifica a origem tanto pelo relacionamento
+         * da venda quanto pela origem historica dos itens.
+         *
+         * A verificacao abrange todos os itens da venda,
+         * inclusive aqueles nao selecionados para estorno.
+         *
+         * A restricao permanece ate existir um fluxo
+         * especifico de estorno sem reposicao fisica.
+         *
+         * Operacoes anteriormente confirmadas continuam
+         * recuperaveis pela idempotencia, sem novas baixas
+         * ou entradas de estoque.
+         */
+        if (
+          venda.comanda != null ||
+          venda.itens.some(
+            item => item.itemPedidoId != null,
+          )
+        ) {
+          throw new ConflictException({
+            codigo: 'ESTORNO_COMANDA_NAO_PERMITIDO',
+            message:
+              'Vendas originadas de comandas não permitem estorno convencional com devolução ao estoque.',
+          });
+        }
+
         if (venda.subtotalOriginal.lt(0) || (venda.subtotalOriginal.isZero() && venda.total.gt(0))) {
           throw new ConflictException('Venda sem subtotal positivo exige revisao antes de estorno.');
         }
@@ -190,14 +230,84 @@ export class EstornosVendaService {
             throw new ConflictException('Quantidade solicitada maior que a disponivel para estorno.');
           }
 
+          /*
+           * Vendas antigas nao possuem vinculo direto entre
+           * o item vendido e a movimentacao original.
+           *
+           * Para itens faturados por comandas, esse vinculo
+           * e obrigatorio porque um mesmo produto pode
+           * aparecer em diferentes linhas da venda.
+           *
+           * Um vinculo invalido nunca permite recorrer
+           * silenciosamente a identificacao antiga.
+           */
+          const movimentacaoId = item.movimentacaoEstoqueId;
+
+          if (
+            item.empresaId != null &&
+            item.empresaId !== empresaId
+          ) {
+            throw new ConflictException(
+              'Item vendido pertence a outra empresa.',
+            );
+          }
+
+          if (
+            item.itemPedidoId != null &&
+            movimentacaoId == null
+          ) {
+            throw new ConflictException(
+              'Item de comanda sem movimentacao original vinculada.',
+            );
+          }
+
+          if (
+            movimentacaoId != null &&
+            item.empresaId !== empresaId
+          ) {
+            throw new ConflictException(
+              'Vinculo de estoque sem identificacao empresarial valida.',
+            );
+          }
+
+          // A consulta permanece restrita a empresa, produto,
+          // venda e tipo de movimentacao, inclusive quando
+          // existe uma identificacao direta da saida.
           const movimentosSaida = await tx.movimentacaoEstoque.findMany({
-            where: { empresaId, produtoId: item.produtoId, referenciaId: idVenda, tipo: 'SAIDA' },
+            where: {
+              empresaId,
+              produtoId: item.produtoId,
+              referenciaId: idVenda,
+              tipo: 'SAIDA',
+              ...(movimentacaoId != null
+                ? { id: movimentacaoId }
+                : {}),
+            },
             include: { lotes: true },
           });
           if (movimentosSaida.length !== 1) {
             throw new ConflictException('Nao foi possivel identificar a saida original deste item.');
           }
           const saida = movimentosSaida[0];
+
+          // A nova rastreabilidade exige que a propria
+          // movimentacao corresponda integralmente ao item.
+          if (
+            movimentacaoId != null &&
+            (
+              saida.id !== movimentacaoId ||
+              saida.empresaId !== empresaId ||
+              saida.produtoId !== item.produtoId ||
+              saida.referenciaId !== idVenda ||
+              saida.tipo !== 'SAIDA' ||
+              !saida.quantidade.eq(item.quantidade)
+            )
+          ) {
+            throw new ConflictException(
+              'Movimentacao original incompativel com o item vendido.',
+            );
+          }
+
           const baixado = saida.lotes.reduce((acc, v) => acc.plus(v.quantidade), ZERO);
           if (!baixado.eq(item.quantidade)) {
             throw new ConflictException('Lotes da venda original nao correspondem ao item vendido.');

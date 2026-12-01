@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado, sairSessao } from "../../componentes/sessao-api";
+
 import {
   CAMPOS_ENDERECO_POR_CEP,
   normalizarCepFiscal,
@@ -10,6 +12,7 @@ import {
 import { useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import styles from "../admin-plataforma.module.css";
+import { ModulosEmpresaAdmin } from "./modulos-empresa-admin";
 import {
   API_URL_ADMIN,
   CHAVE_ADMIN_TOKEN,
@@ -113,6 +116,7 @@ export default function EmpresasAdminPlataforma() {
   const [nomeAdministrador, setNomeAdministrador] = useState("Administrador da plataforma");
   const [carregando, setCarregando] = useState(true);
   const [empresas, setEmpresas] = useState<Empresa[]>([]);
+  const [agora, setAgora] = useState<number | null>(null);
   const [total, setTotal] = useState(0);
   const [totalPaginas, setTotalPaginas] = useState(1);
   const [pagina, setPagina] = useState(1);
@@ -158,15 +162,6 @@ export default function EmpresasAdminPlataforma() {
       return;
     }
 
-    try {
-      const usuario = JSON.parse(sessionStorage.getItem(CHAVE_ADMIN_USUARIO) ?? "null") as unknown;
-      if (usuario && typeof usuario === "object" && "nome" in usuario && typeof usuario.nome === "string") {
-        setNomeAdministrador(usuario.nome);
-      }
-    } catch {
-      // Metadados locais inválidos não devem impedir a consulta autenticada.
-    }
-
     const controle = new AbortController();
     async function consultar() {
       setCarregando(true);
@@ -180,7 +175,7 @@ export default function EmpresasAdminPlataforma() {
           parametros.set("ativo", String(filtro === "ativas"));
         }
 
-        const resposta = await fetch(`${API_URL_ADMIN}/empresas?${parametros}`, {
+        const resposta = await fetchAutenticado(`${API_URL_ADMIN}/empresas?${parametros}`, {
           headers: { Authorization: `Bearer ${token}` },
           cache: "no-store",
           signal: controle.signal,
@@ -197,10 +192,19 @@ export default function EmpresasAdminPlataforma() {
         }
 
         const dados: RespostaLista = await resposta.json();
+        if (controle.signal.aborted) return;
         if (!Array.isArray(dados.dados) || typeof dados.total !== "number") {
           setErroLista("O servidor retornou uma listagem em formato inesperado.");
           return;
         }
+        // O nome local é informativo e só é exibido após uma consulta autorizada.
+        try {
+          const usuario = JSON.parse(sessionStorage.getItem(CHAVE_ADMIN_USUARIO) ?? "null") as unknown;
+          if (usuario && typeof usuario === "object" && "nome" in usuario && typeof usuario.nome === "string") {
+            setNomeAdministrador(usuario.nome);
+          }
+        } catch { /* A autorização permanece no servidor. */ }
+        setAgora(Date.now());
         setEmpresas(dados.dados);
         setTotal(dados.total);
         setTotalPaginas(Math.max(1, Number(dados.totalPaginas) || 1));
@@ -213,17 +217,20 @@ export default function EmpresasAdminPlataforma() {
       }
     }
 
-    void consultar();
-    return () => controle.abort();
+    // Cancela tanto o agendamento quanto a consulta quando a seleção deixa de valer.
+    const tarefa = window.setTimeout(() => void consultar(), 0);
+    return () => { window.clearTimeout(tarefa); controle.abort(); };
   }, [router, pagina, filtro, atualizacao]);
+
+  // Atualiza apenas o relógio de exibição do trial; o backend decide a validade real.
+  useEffect(() => {
+    const timer = window.setInterval(() => setAgora(Date.now()), 60_000);
+    return () => window.clearInterval(timer);
+  }, []);
 
   // Esta listagem é exclusiva da empresa selecionada no painel SaaS.
   useEffect(() => {
-    if (!empresaSelecionada) {
-      setAdministradoresEmpresa([]);
-      setErroAdministradores("");
-      return;
-    }
+    if (!empresaSelecionada) return;
 
     const token = sessionStorage.getItem(CHAVE_ADMIN_TOKEN);
     if (!token) {
@@ -239,7 +246,7 @@ export default function EmpresasAdminPlataforma() {
       setAdministradoresEmpresa([]);
 
       try {
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${API_URL_ADMIN}/empresas/${encodeURIComponent(empresaSelecionada!.id)}/administradores`,
           {
             headers: { Authorization: `Bearer ${token}` },
@@ -261,6 +268,7 @@ export default function EmpresasAdminPlataforma() {
 
         // O endpoint entrega um array de usuários públicos, sem hashes.
         const dados: unknown = await resposta.json();
+        if (controle.signal.aborted) return;
         if (!Array.isArray(dados)) {
           setErroAdministradores("O backend retornou os administradores em formato inesperado.");
           return;
@@ -275,12 +283,14 @@ export default function EmpresasAdminPlataforma() {
       }
     }
 
-    void consultarAdministradores();
-    return () => controle.abort();
+    // Cancela tanto o agendamento quanto a consulta quando a seleção deixa de valer.
+    const tarefa = window.setTimeout(() => void consultarAdministradores(), 0);
+    return () => { window.clearTimeout(tarefa); controle.abort(); };
   }, [empresaSelecionada, atualizacaoAdministradores, router]);
 
-  function sair() {
-    limparSessaoAdmin();
+  async function sair() {
+    try { await sairSessao('admin'); }
+    catch { window.alert('Não foi possível confirmar o logout. Verifique a conexão e tente novamente.'); return; }
     router.replace("/admin-plataforma");
   }
 
@@ -330,7 +340,11 @@ export default function EmpresasAdminPlataforma() {
   }
 
   function selecionarEmpresa(empresa: Empresa) {
-    setEmpresaSelecionada((atual) => atual?.id === empresa.id ? null : empresa);
+    // Limpa a lista no evento de troca para não mostrar administradores da empresa anterior.
+    const fechar = empresaSelecionada?.id === empresa.id;
+    setAdministradoresEmpresa([]);
+    setCarregandoAdministradores(!fechar);
+    setEmpresaSelecionada(fechar ? null : empresa);
     setNovoAdministrador(novaCredencial(1));
     setErroAdministradores("");
     setMensagem("");
@@ -395,7 +409,7 @@ export default function EmpresasAdminPlataforma() {
             ...(configuracaoFiscal ? { configuracaoFiscal } : {}),
           };
 
-      const resposta = await fetch(destino, {
+      const resposta = await fetchAutenticado(destino, {
         method: ehEdicao ? "PATCH" : "POST",
         headers: {
           Authorization: `Bearer ${token}`,
@@ -452,7 +466,7 @@ export default function EmpresasAdminPlataforma() {
     if (!token) { router.replace('/admin-plataforma'); return; }
     setOperacaoEmpresaId(empresa.id); setErroLista(''); setMensagem('');
     try {
-      const resposta = await fetch(`${API_URL_ADMIN}/empresas/${encodeURIComponent(empresa.id)}/trial`, {
+      const resposta = await fetchAutenticado(`${API_URL_ADMIN}/empresas/${encodeURIComponent(empresa.id)}/trial`, {
         method: 'PATCH', headers: { Authorization: `Bearer ${token}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ modalidade, versaoAcesso: empresa.versaoAcesso, justificativa: justificativa.trim() }),
       });
@@ -486,7 +500,7 @@ export default function EmpresasAdminPlataforma() {
     setErroLista("");
     setMensagem("");
     try {
-      const resposta = await fetch(
+      const resposta = await fetchAutenticado(
         `${API_URL_ADMIN}/empresas/${encodeURIComponent(empresa.id)}/ativacao`,
         {
           method: "PATCH",
@@ -530,7 +544,7 @@ export default function EmpresasAdminPlataforma() {
     setMensagem("");
 
     try {
-      const resposta = await fetch(
+      const resposta = await fetchAutenticado(
         `${API_URL_ADMIN}/empresas/${encodeURIComponent(empresaSelecionada.id)}/administradores`,
         {
           method: "POST",
@@ -836,7 +850,7 @@ export default function EmpresasAdminPlataforma() {
                       <td><span className={empresa.ativo ? styles.ativo : styles.inativo}>{empresa.ativo ? "Ativa" : "Inativa"}</span></td>
                       <td>
                         {empresa.modalidadeAcesso === 'TRIAL'
-                          ? <><strong>{empresa.trialTerminaEm && Date.parse(empresa.trialTerminaEm) <= Date.now() ? 'Trial vencido' : 'Trial'}</strong><br />
+                          ? <><strong>{empresa.trialTerminaEm && agora !== null && Date.parse(empresa.trialTerminaEm) <= agora ? 'Trial vencido' : 'Trial'}</strong><br />
                               {empresa.trialTerminaEm ? new Date(empresa.trialTerminaEm).toLocaleString('pt-BR', { timeZone: 'America/Sao_Paulo' }) + ' (Brasilia)' : 'Prazo indisponivel'}</>
                           : 'Definitivo'}
                       </td>
@@ -849,7 +863,7 @@ export default function EmpresasAdminPlataforma() {
                           <button type="button" className={styles.botaoSecundario} onClick={() => editar(empresa)}>Editar</button>
                           <button type="button" className={styles.botaoSecundario}
                             onClick={() => selecionarEmpresa(empresa)}>
-                            {empresaSelecionada?.id === empresa.id ? "Fechar administradores" : "Administradores"}
+                            {empresaSelecionada?.id === empresa.id ? "Fechar gerenciamento" : "Administradores e módulos"}
                           </button>
                           <button
                             type="button"
@@ -878,6 +892,14 @@ export default function EmpresasAdminPlataforma() {
         </section>
 
         {empresaSelecionada && (
+          <ModulosEmpresaAdmin
+            key={empresaSelecionada.id}
+            empresaId={empresaSelecionada.id}
+            empresaNome={empresaSelecionada.nome}
+          />
+        )}
+
+        {empresaSelecionada && (
           <section className={styles.cartao} aria-labelledby="titulo-admins-empresa">
             <div className={styles.secaoTopo}>
               <div>
@@ -887,7 +909,13 @@ export default function EmpresasAdminPlataforma() {
                 </p>
               </div>
               <button type="button" className={styles.botaoSecundario}
-                onClick={() => setEmpresaSelecionada(null)}>Fechar</button>
+                onClick={() => {
+                  // Descarta dados da seleção encerrada; a consulta anterior será cancelada pelo efeito.
+                  setEmpresaSelecionada(null);
+                  setAdministradoresEmpresa([]);
+                  setErroAdministradores("");
+                  setCarregandoAdministradores(false);
+                }}>Fechar</button>
             </div>
 
             {erroAdministradores && <p role="alert" className={styles.mensagemErro}>{erroAdministradores}</p>}

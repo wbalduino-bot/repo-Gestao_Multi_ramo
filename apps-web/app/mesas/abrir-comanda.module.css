@@ -1,0 +1,67 @@
+/* Acoes operacionais exibidas nos cartoes de mesas livres. */
+.acoes {
+  margin-top: 14px;
+}
+
+.botaoAbrir,
+.botaoConfirmar,
+.botaoCancelar {
+  width: 100%;
+  padding: 10px 12px;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.botaoAbrir {
+  color: #245db8;
+  background: #eef4ff;
+  border: 1px solid #bdd2f5;
+}
+
+.confirmacao {
+  padding: 12px;
+  background: #f4f7fb;
+  border: 1px solid #e0e7f0;
+  border-radius: 8px;
+}
+
+.confirmacao p {
+  margin: 0 0 12px;
+  color: #24364d;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.botoes {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.botaoConfirmar {
+  color: white;
+  background: #2563c7;
+  border: 1px solid #2563c7;
+}
+
+.botaoCancelar {
+  color: #334155;
+  background: white;
+  border: 1px solid #cbd5e1;
+}
+
+.botaoConfirmar:disabled,
+.botaoCancelar:disabled {
+  opacity: 0.6;
+  cursor: not-allowed;
+}
+
+.erro {
+  margin: 10px 0 0;
+  color: #a52a35;
+  font-size: 12px;
+  line-height: 1.5;
+}

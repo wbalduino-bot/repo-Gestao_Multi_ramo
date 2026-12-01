@@ -4,6 +4,7 @@ import {
   Logger,
   UnauthorizedException,
 } from '@nestjs/common';
+import { SessaoService } from '../auth/sessao.service.js';
 import { JwtService } from '@nestjs/jwt';
 import {
   ResultadoAuditoria,
@@ -35,6 +36,7 @@ export class AdminPlataformaService {
     private readonly jwtService: JwtService,
     private readonly auditoria: AuditoriaService,
     private readonly aplicacaoLogger: AplicacaoLogger,
+    private readonly sessoes: SessaoService,
   ) {}
 
   /**
@@ -163,7 +165,9 @@ export class AdminPlataformaService {
     };
 
     // Assina o token com a configuração disponibilizada pelo JwtModule.
-    const accessToken = await this.jwtService.signAsync(payload);
+    // Sessões administrativas têm prazo próprio e não podem ser usadas como empresariais.
+    const credencial = await this.sessoes.criar({ tipo: 'ADMIN_PLATAFORMA', sub: administrador.id, versao: administrador.versaoSessao });
+    const accessToken = await this.jwtService.signAsync({ ...payload, sid: credencial.sid, sessaoExp: credencial.sessaoExp });
 
     /**
      * AUDITORIA DE LOGIN ADMINISTRATIVO BEM-SUCEDIDO
@@ -191,6 +195,7 @@ export class AdminPlataformaService {
     // O hash da senha nunca deve ser enviado ao cliente.
     return {
       accessToken,
+      credencial,
       tokenType: 'Bearer',
       expiresIn: 900,
       administrador: {

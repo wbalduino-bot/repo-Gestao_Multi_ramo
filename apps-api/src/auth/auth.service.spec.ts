@@ -1,3 +1,4 @@
+import { SessaoService } from './sessao.service.js';
 
 import { Test, TestingModule } from '@nestjs/testing';
 
@@ -57,6 +58,9 @@ import { AplicacaoLogger } from '../logging/logger.service.js';
  */
 describe('AuthService', () => {
   let service: AuthService;
+  // Sessão Redis simulada; os contratos de login continuam testados sem rede.
+  const credencial = { sid: '11111111-1111-4111-8111-111111111111', refreshToken: 'segredo-ficticio', sessaoExp: 2000000000 };
+  const sessoesMock = { criar: vi.fn(async () => credencial) };
 
   /**
    * Simula as consultas ao banco de dados.
@@ -144,6 +148,7 @@ describe('AuthService', () => {
    * Empresa fictícia utilizada nos cenários de login.
    */
   const empresaAtiva = {
+    versaoSessao: 0,
     modalidadeAcesso: 'DEFINITIVO', trialIniciadoEm: null, trialTerminaEm: null,
     id: 'empresa-1',
     nome: 'Empresa de Teste',
@@ -156,6 +161,7 @@ describe('AuthService', () => {
    * O hash é fictício porque o Argon2 está sendo simulado.
    */
   const usuarioAtivo = {
+    versaoSessao: 0,
     id: 'usuario-1',
     empresaId: 'empresa-1',
     nome: 'Usuário de Teste',
@@ -231,6 +237,7 @@ describe('AuthService', () => {
       await Test.createTestingModule({
         providers: [
           AuthService,
+          { provide: SessaoService, useValue: sessoesMock },
           {
             provide: PrismaService,
             useValue: prismaMock,
@@ -323,6 +330,7 @@ describe('AuthService', () => {
         modalidadeAcesso: true,
         trialIniciadoEm: true,
         trialTerminaEm: true,
+        versaoSessao: true,
       },
     });
 
@@ -347,6 +355,7 @@ describe('AuthService', () => {
       sub: 'usuario-1',
       empresaId: 'empresa-1',
       perfil: 'GERENTE',
+      sid: credencial.sid, sessaoExp: credencial.sessaoExp,
     });
 
     // A reserva da autenticação válida deve ser liberada.

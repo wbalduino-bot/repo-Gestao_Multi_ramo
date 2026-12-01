@@ -1,6 +1,7 @@
 
 import {
   BadRequestException,
+  ConflictException,
   ForbiddenException,
   NotFoundException,
 } from '@nestjs/common';
@@ -54,7 +55,8 @@ describe('VendasService', () => {
     },
     saldoEstoque: {
       findMany: vi.fn(),
-      update: vi.fn(),
+      updateMany: vi.fn(),
+      findFirst: vi.fn(),
     },
     venda: {
       create: vi.fn(),
@@ -185,10 +187,51 @@ describe('VendasService', () => {
       vendaPersistida,
     );
 
-    transacao.saldoEstoque.update.mockResolvedValue({
-      ...saldoExemplo,
-      quantidadeDisponivel: new Prisma.Decimal('8'),
-    });
+    /*
+     * Simula o decremento condicional do PostgreSQL.
+     *
+     * O saldo consultado apos a baixa deve resultar
+     * da quantidade efetivamente solicitada pela venda,
+     * inclusive quando houver produtos fracionarios.
+     */
+    let saldoSimulado = new Prisma.Decimal(
+      quantidadeDisponivel,
+    );
+
+    transacao.saldoEstoque.updateMany.mockImplementation(
+      (argumentos: {
+        where: {
+          quantidadeDisponivel: {
+            gte: Prisma.Decimal;
+          };
+        };
+        data: {
+          quantidadeDisponivel: {
+            decrement: Prisma.Decimal;
+          };
+        };
+      }) => {
+        if (
+          saldoSimulado.lt(
+            argumentos.where.quantidadeDisponivel.gte,
+          )
+        ) {
+          return Promise.resolve({ count: 0 });
+        }
+
+        saldoSimulado = saldoSimulado.minus(
+          argumentos.data.quantidadeDisponivel.decrement,
+        );
+
+        return Promise.resolve({ count: 1 });
+      },
+    );
+
+    transacao.saldoEstoque.findFirst.mockImplementation(
+      () => Promise.resolve({
+        quantidadeDisponivel: saldoSimulado,
+      }),
+    );
 
     transacao.movimentacaoEstoque.create.mockImplementation(({ data }) => ({
       ...data,
@@ -227,7 +270,7 @@ describe('VendasService', () => {
       expect(auditoria.registrar).toHaveBeenCalledWith(expect.objectContaining({
         dadosPosteriores: expect.objectContaining({ autorizadorDescontoId: 'usuario-1' }),
       }), transacao);
-      expect(transacao.saldoEstoque.update).toHaveBeenCalledTimes(1);
+      expect(transacao.saldoEstoque.updateMany).toHaveBeenCalledTimes(1);
     },
   );
 
@@ -240,7 +283,7 @@ describe('VendasService', () => {
         itens: [{ produtoId: 'produto-1', quantidade: 2 }],
       })).rejects.toBeInstanceOf(ForbiddenException);
       expect(transacao.venda.create).not.toHaveBeenCalled();
-      expect(transacao.saldoEstoque.update).not.toHaveBeenCalled();
+      expect(transacao.saldoEstoque.updateMany).not.toHaveBeenCalled();
     },
   );
 
@@ -273,7 +316,7 @@ describe('VendasService', () => {
     expect(data.autorizadorDescontoId).toBe('administrador-1');
     expect(data.total.toString()).toBe('47.5');
     expect(JSON.stringify(auditoria.registrar.mock.calls)).not.toContain('SenhaAdministrativaDeTeste#2026');
-    expect(transacao.saldoEstoque.update).toHaveBeenCalledTimes(1);
+    expect(transacao.saldoEstoque.updateMany).toHaveBeenCalledTimes(1);
   });
 
   it('rejeita senha errada sem criar venda nem baixar estoque', async () => {
@@ -290,7 +333,7 @@ describe('VendasService', () => {
     }, '127.0.0.1')).rejects.toBeInstanceOf(ForbiddenException);
     expect(liberarReserva).not.toHaveBeenCalled();
     expect(transacao.venda.create).not.toHaveBeenCalled();
-    expect(transacao.saldoEstoque.update).not.toHaveBeenCalled();
+    expect(transacao.saldoEstoque.updateMany).not.toHaveBeenCalled();
   });
 
   it.each([-1, 5.01, 8, Number.NaN])('rejeita desconto invalido %s', async percentualDesconto => {
@@ -357,7 +400,7 @@ describe('VendasService', () => {
     expect(chamada.data.valorRecebido.toString()).toBe('100');
     expect(chamada.data.troco.toString()).toBe('12.5');
 
-    expect(transacao.saldoEstoque.update).toHaveBeenCalledTimes(1);
+    expect(transacao.saldoEstoque.updateMany).toHaveBeenCalledTimes(1);
     expect(transacao.movimentacaoEstoque.create).toHaveBeenCalledTimes(1);
   });
 
@@ -423,7 +466,7 @@ describe('VendasService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
 
     expect(transacao.venda.create).not.toHaveBeenCalled();
-    expect(transacao.saldoEstoque.update).not.toHaveBeenCalled();
+    expect(transacao.saldoEstoque.updateMany).not.toHaveBeenCalled();
     expect(transacao.movimentacaoEstoque.create).not.toHaveBeenCalled();
   });
 
@@ -533,19 +576,43 @@ describe('VendasService', () => {
 
     expect(chamadaVenda.data.total.toString()).toBe('50');
 
-    // Duas unidades vendidas deixam oito unidades disponíveis.
-    const chamadaSaldo = transacao.saldoEstoque.update.mock
-      .calls[0][0] as {
-        where: { id: string };
-        data: {
-          quantidadeDisponivel: Prisma.Decimal;
-        };
-      };
-
-    expect(chamadaSaldo.where.id).toBe('saldo-1');
+    /*
+     * Duas unidades vendidas devem reduzir o estoque
+     * mediante decremento condicional e filtros empresariais.
+     *
+     * O saldo final de oito unidades tambem sera
+     * conferido na movimentacao registrada abaixo.
+     */
     expect(
-      chamadaSaldo.data.quantidadeDisponivel.toString(),
-    ).toBe('8');
+      transacao.saldoEstoque.updateMany,
+    ).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: 'saldo-1',
+        empresaId: 'empresa-1',
+        produtoId: 'produto-1',
+        quantidadeDisponivel: {
+          gte: new Prisma.Decimal(2),
+        },
+      },
+      data: {
+        quantidadeDisponivel: {
+          decrement: new Prisma.Decimal(2),
+        },
+      },
+    });
+
+    expect(
+      transacao.saldoEstoque.findFirst,
+    ).toHaveBeenCalledExactlyOnceWith({
+      where: {
+        id: 'saldo-1',
+        empresaId: 'empresa-1',
+        produtoId: 'produto-1',
+      },
+      select: {
+        quantidadeDisponivel: true,
+      },
+    });
 
     // Confirma o registro da saída para o histórico de estoque.
     expect(
@@ -624,7 +691,7 @@ describe('VendasService', () => {
 
     // Não deve registrar venda, alterar saldo ou criar movimentação.
     expect(transacao.venda.create).not.toHaveBeenCalled();
-    expect(transacao.saldoEstoque.update).not.toHaveBeenCalled();
+    expect(transacao.saldoEstoque.updateMany).not.toHaveBeenCalled();
 
     expect(
       transacao.movimentacaoEstoque.create,
@@ -670,7 +737,7 @@ describe('VendasService', () => {
 
     expect(transacao.venda.create).not.toHaveBeenCalled();
 
-    expect(transacao.saldoEstoque.update).not.toHaveBeenCalled();
+    expect(transacao.saldoEstoque.updateMany).not.toHaveBeenCalled();
   });
 
   it('deve rejeitar a venda quando o usuário estiver inativo ou não pertencer à empresa', async () => {
@@ -744,8 +811,86 @@ describe('VendasService', () => {
     ).rejects.toBeInstanceOf(BadRequestException);
 
     expect(transacao.venda.create).not.toHaveBeenCalled();
-    expect(transacao.saldoEstoque.update).not.toHaveBeenCalled();
+    expect(transacao.saldoEstoque.updateMany).not.toHaveBeenCalled();
   });
+  it('deve interromper a venda quando a baixa condicional for rejeitada', async () => {
+    prepararCenarioValido();
+
+    // Simula estoque alterado entre a leitura e a baixa.
+    transacao.saldoEstoque.updateMany.mockResolvedValue({
+      count: 0,
+    });
+
+    await expect(
+      service.criar('empresa-1', 'usuario-1', {
+        formaPagamento: 'PIX',
+        itens: [
+          {
+            produtoId: 'produto-1',
+            quantidade: 2,
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(transacao.venda.create).toHaveBeenCalledTimes(1);
+    expect(transacao.saldoEstoque.updateMany).toHaveBeenCalledTimes(1);
+    expect(transacao.saldoEstoque.findFirst).not.toHaveBeenCalled();
+    expect(transacao.movimentacaoEstoque.create).not.toHaveBeenCalled();
+    expect(transacao.loteEstoque.update).not.toHaveBeenCalled();
+
+    /*
+     * A falha deve ser registrada fora da transacao,
+     * sem produzir uma auditoria de venda concluida.
+     */
+    expect(auditoria.registrar).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        resultado: ResultadoAuditoria.FALHA,
+        modulo: 'VENDAS',
+        acao: 'CRIAR',
+      }),
+    );
+  });
+
+  it('deve interromper a venda quando os lotes forem insuficientes', async () => {
+    prepararCenarioValido();
+
+    /*
+     * O saldo geral pode indicar disponibilidade enquanto
+     * os lotes apresentam uma inconsistencia de estoque.
+     *
+     * A excecao precisa ser propagada para a transacao
+     * comercial, impedindo confirmar uma venda incompleta.
+     */
+    transacao.loteEstoque.findMany.mockReturnValue([]);
+
+    await expect(
+      service.criar('empresa-1', 'usuario-1', {
+        formaPagamento: 'PIX',
+        itens: [
+          {
+            produtoId: 'produto-1',
+            quantidade: 2,
+          },
+        ],
+      }),
+    ).rejects.toBeInstanceOf(ConflictException);
+
+    expect(transacao.saldoEstoque.updateMany).toHaveBeenCalledTimes(1);
+    expect(transacao.movimentacaoEstoque.create).toHaveBeenCalledTimes(1);
+    expect(transacao.loteEstoque.findMany).toHaveBeenCalledTimes(1);
+    expect(transacao.loteEstoque.update).not.toHaveBeenCalled();
+    expect(transacao.movimentacaoLoteEstoque.create).not.toHaveBeenCalled();
+
+    expect(auditoria.registrar).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        resultado: ResultadoAuditoria.FALHA,
+        modulo: 'VENDAS',
+        acao: 'CRIAR',
+      }),
+    );
+  });
+
   it('deve propagar a falha da auditoria transacional e registrar a falha fora da transação', async () => {
     prepararCenarioValido();
 

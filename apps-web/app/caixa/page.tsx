@@ -1,5 +1,8 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
+import { nomeProdutoEmCaixaAlta } from "../componentes/nome-produto";
 import Link from "next/link";
 import { useCallback, useEffect, useState, type ChangeEvent } from "react";
 import { useRouter } from "next/navigation";
@@ -97,26 +100,32 @@ export default function CaixaPage() {
   const [unidadeEscolhida, setUnidadeEscolhida] = useState("");
 
   useEffect(() => {
-    const hoje = hojeComercial();
-    setDataFinal(hoje);
-    setDataMaxima(hoje);
-    try {
-      const usuario = JSON.parse(sessionStorage.getItem("gestao.usuario") ?? "{}");
-      const perfil = usuario.perfil;
-      setPermitido(perfil === "ADMINISTRADOR" || perfil === "GERENTE");
-      if (typeof usuario.empresaNome === "string" && usuario.empresaNome.trim()) {
-        setNomeEmpresa(usuario.empresaNome);
+    // Sincroniza dados externos do navegador apos a montagem; ignora efeitos descartados.
+    let ativo = true;
+    queueMicrotask(() => {
+      if (!ativo) return;
+      const hoje = hojeComercial();
+      setDataFinal(hoje);
+      setDataMaxima(hoje);
+      try {
+        const usuario = JSON.parse(sessionStorage.getItem("gestao.usuario") ?? "{}");
+        const perfil = usuario.perfil;
+        setPermitido(perfil === "ADMINISTRADOR" || perfil === "GERENTE");
+        if (typeof usuario.empresaNome === "string" && usuario.empresaNome.trim()) {
+          setNomeEmpresa(usuario.empresaNome);
+        }
+      } catch {
+        setPermitido(false);
       }
-    } catch {
-      setPermitido(false);
-    }
+    });
+    return () => { ativo = false; };
   }, []);
 
   const buscar = useCallback(async (signal?: AbortSignal) => {
     const token = sessionStorage.getItem("gestao.accessToken");
     if (!token) { router.replace("/"); return; }
     const params = new URLSearchParams({ dias: String(dias), dataFinal });
-    const resposta = await fetch(`${API_URL}/caixa/relatorio?${params}`, {
+    const resposta = await fetchAutenticado(`${API_URL}/caixa/relatorio?${params}`, {
       headers: { Authorization: `Bearer ${token}` },
       cache: "no-store", signal,
     });
@@ -127,7 +136,7 @@ export default function CaixaPage() {
     setRanking(null);
     setErroRanking("");
     try {
-      const respostaRanking = await fetch(`${API_URL}/caixa/ranking-produtos?${params}`, {
+      const respostaRanking = await fetchAutenticado(`${API_URL}/caixa/ranking-produtos?${params}`, {
         headers: { Authorization: `Bearer ${token}` },
         cache: "no-store", signal,
       });
@@ -155,7 +164,7 @@ export default function CaixaPage() {
     };
     void carregar();
     return () => { ativo = false; controle.abort(); };
-  }, [permitido, buscar, recarregar]);
+  }, [permitido, dataFinal, buscar, recarregar]);
 
   const fecharDia = async () => {
     if (dias !== 1 || relatorio?.dias[0]?.situacao === "FECHADO") return;
@@ -167,7 +176,7 @@ export default function CaixaPage() {
     if (!token) { router.replace("/"); return; }
     setEnviando(true); setErro(""); setSucesso("");
     try {
-      const resposta = await fetch(`${API_URL}/caixa/fechamentos`, {
+      const resposta = await fetchAutenticado(`${API_URL}/caixa/fechamentos`, {
         method: "POST",
         headers: { "Content-Type": "application/json", Authorization: `Bearer ${token}` },
         body: JSON.stringify({ data: dataFinal, observacao: observacao.trim() || undefined }),
@@ -206,7 +215,7 @@ export default function CaixaPage() {
                 <p>Apuração comercial diária e consolidados dos últimos 15 e 30 dias.</p>
               </div>
             </div>
-            <Link href="/vendas" className={styles.link}>← Voltar às vendas</Link>
+            <Link href="/pdv" className={styles.link}>← Voltar ao PDV</Link>
           </header>
 
           {permitido === false ? (
@@ -323,7 +332,7 @@ export default function CaixaPage() {
                       <div className={styles.rankingLista}>
                         {ranking?.topFaturamento.map((item, indice) => (
                           <div key={item.produtoId} className={styles.rankingLinha}>
-                            <div className={styles.rankingDescricao}><span><b className={styles.posicaoRank}>{indice + 1}</b>{item.nome}</span><strong>{moeda.format(item.valorBrutoItens)}</strong></div>
+                            <div className={styles.rankingDescricao}><span><b className={styles.posicaoRank}>{indice + 1}</b>{nomeProdutoEmCaixaAlta(item.nome)}</span><strong>{moeda.format(item.valorBrutoItens)}</strong></div>
                             <div className={styles.barraTrilho}><div className={styles.barraAzul} style={{width: percentualBarra(item.valorBrutoItens, ranking.topFaturamento[0]?.valorBrutoItens ?? 1)}}/></div>
                             <small>{quantidade.format(item.quantidadeVendida)} {item.unidade}</small>
                           </div>
@@ -346,7 +355,7 @@ export default function CaixaPage() {
                       <div className={styles.rankingLista}>
                         {grupoAtivo?.itens.map((item, indice) => (
                           <div key={item.produtoId} className={styles.rankingLinha}>
-                            <div className={styles.rankingDescricao}><span><b className={styles.posicaoRank}>{indice + 1}</b>{item.nome}</span><strong>{quantidade.format(item.quantidadeVendida)} {grupoAtivo.unidade}</strong></div>
+                            <div className={styles.rankingDescricao}><span><b className={styles.posicaoRank}>{indice + 1}</b>{nomeProdutoEmCaixaAlta(item.nome)}</span><strong>{quantidade.format(item.quantidadeVendida)} {grupoAtivo.unidade}</strong></div>
                             <div className={styles.barraTrilho}><div className={styles.barraVerde} style={{width: percentualBarra(item.quantidadeVendida, grupoAtivo.itens[0]?.quantidadeVendida ?? 1)}}/></div>
                           </div>
                         ))}

@@ -1,3 +1,4 @@
+import { SessaoService } from '../../auth/sessao.service.js';
 
 import {
   ForbiddenException,
@@ -54,6 +55,7 @@ describe('AdminPlataformaGuard', () => {
     guard = new AdminPlataformaGuard(
       jwtServiceMock as unknown as JwtService,
       prismaMock as unknown as PrismaService,
+      { validar: vi.fn(async () => undefined) } as unknown as SessaoService,
     );
   });
 
@@ -117,6 +119,7 @@ describe('AdminPlataformaGuard', () => {
     jwtServiceMock.verifyAsync.mockResolvedValue({
       sub: 'admin-1',
       tipo: 'ADMIN_PLATAFORMA',
+      sid: '11111111-1111-4111-8111-111111111111',
     });
 
     prismaMock.administradorPlataforma.findUnique.mockResolvedValue(null);
@@ -129,7 +132,7 @@ describe('AdminPlataformaGuard', () => {
       prismaMock.administradorPlataforma.findUnique,
     ).toHaveBeenCalledWith({
       where: { id: 'admin-1' },
-      select: { id: true, ativo: true },
+      select: { id: true, ativo: true, versaoSessao: true },
     });
   });
 
@@ -139,6 +142,7 @@ describe('AdminPlataformaGuard', () => {
     jwtServiceMock.verifyAsync.mockResolvedValue({
       sub: 'admin-1',
       tipo: 'ADMIN_PLATAFORMA',
+      sid: '11111111-1111-4111-8111-111111111111',
     });
 
     prismaMock.administradorPlataforma.findUnique.mockResolvedValue({
@@ -157,11 +161,13 @@ describe('AdminPlataformaGuard', () => {
     jwtServiceMock.verifyAsync.mockResolvedValue({
       sub: 'admin-1',
       tipo: 'ADMIN_PLATAFORMA',
+      sid: '11111111-1111-4111-8111-111111111111',
     });
 
     prismaMock.administradorPlataforma.findUnique.mockResolvedValue({
       id: 'admin-1',
       ativo: true,
+      versaoSessao: 0,
     });
 
     await expect(

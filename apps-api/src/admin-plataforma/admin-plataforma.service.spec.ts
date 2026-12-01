@@ -1,3 +1,4 @@
+import { SessaoService } from '../auth/sessao.service.js';
 
 import { Test, TestingModule } from '@nestjs/testing';
 import { JwtService } from '@nestjs/jwt';
@@ -29,6 +30,9 @@ import { AplicacaoLogger } from '../logging/logger.service.js';
  */
 describe('AdminPlataformaService', () => {
   let service: AdminPlataformaService;
+  // Sessão Redis simulada; os contratos de login continuam testados sem rede.
+  const credencial = { sid: '11111111-1111-4111-8111-111111111111', refreshToken: 'segredo-ficticio', sessaoExp: 2000000000 };
+  const sessoesMock = { criar: vi.fn(async () => credencial) };
 
   // Simula a consulta do administrador no Prisma.
   const prismaMock = {
@@ -55,6 +59,7 @@ describe('AdminPlataformaService', () => {
 
   // Administrador fictício utilizado nos cenários válidos.
   const administradorAtivo = {
+    versaoSessao: 0,
     id: 'administrador-1',
     nome: 'Administrador de Teste',
     email: 'admin@exemplo.com',
@@ -100,6 +105,7 @@ describe('AdminPlataformaService', () => {
     const module: TestingModule = await Test.createTestingModule({
       providers: [
         AdminPlataformaService,
+        { provide: SessaoService, useValue: sessoesMock },
         {
           provide: PrismaService,
           useValue: prismaMock,
@@ -156,6 +162,7 @@ describe('AdminPlataformaService', () => {
     expect(jwtMock.signAsync).toHaveBeenCalledWith({
       sub: 'administrador-1',
       tipo: 'ADMIN_PLATAFORMA',
+      sid: credencial.sid, sessaoExp: credencial.sessaoExp,
     });
 
     // Confirma que a auditoria identifica o administrador validado.

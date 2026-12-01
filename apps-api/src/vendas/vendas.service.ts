@@ -18,7 +18,7 @@ import {
 } from '@prisma/client';
 
 import { PrismaService } from '../prisma/prisma.service.js';
-import { movimentarLotes } from '../produtos/movimentar-lotes.js';
+import { registrarSaidaEstoqueVenda } from './registrar-saida-estoque-venda.js';
 
 import {
   AuditoriaService,
@@ -236,13 +236,11 @@ export class VendasService {
             const custoUnitario = new Prisma.Decimal(
                 produto.custo.toString(),
             );  
-            const saldoApos = saldoAtual.minus(quantidade);
 
             return {
               produto,
               saldo,
               quantidade,
-              saldoApos,
               precoUnitario,
               custoUnitario,
               subtotal,
@@ -387,33 +385,28 @@ export class VendasService {
 
           vendaIdAuditoria = venda.id;
 
-          // Baixa os saldos e registra as saídas no histórico.
+          /*
+           * Reutiliza a mesma rotina comercial de estoque que
+           * sera utilizada no fechamento das comandas.
+           *
+           * A baixa condicional impede sobrescrever saldos
+           * desatualizados e protege a disponibilidade do produto.
+           *
+           * A movimentacao e os lotes permanecem na mesma
+           * transacao Serializable iniciada pelo servico de vendas.
+           * Qualquer falha deve interromper a operacao integralmente.
+           */
           for (const item of itensCalculados) {
-            await transacao.saldoEstoque.update({
-              where: {
-                id: item.saldo.id,
-              },
-              data: {
-                quantidadeDisponivel: item.saldoApos,
-              },
-            });
-
-            const movimentacao = await transacao.movimentacaoEstoque.create({
-              data: {
-                empresaId,
-                produtoId: item.produto.id,
-                tipo: 'SAIDA',
-                quantidade: item.quantidade,
-                saldoApos: item.saldoApos,
-                motivo: `Venda ${venda.id}`,
-                referenciaId: venda.id,
-                usuarioId,
-              },
-            });
-            await movimentarLotes(
+            await registrarSaidaEstoqueVenda(
               transacao,
-              movimentacao,
-              item.quantidade.negated(),
+              {
+                empresaId,
+                usuarioId,
+                vendaId: venda.id,
+                produtoId: item.produto.id,
+                saldoId: item.saldo.id,
+                quantidade: item.quantidade,
+              },
             );
           }
 

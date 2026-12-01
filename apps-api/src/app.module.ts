@@ -11,6 +11,8 @@ import { AdminPlataformaModule } from './admin-plataforma/admin-plataforma.modul
 import { UsuariosModule } from './usuarios/usuarios.module.js';
 import { ProdutosModule } from './produtos/produtos.module.js';
 import { VendasModule } from './vendas/vendas.module.js';
+import { MesasModule } from './mesas/mesas.module.js';
+import { PagamentosModule } from './pagamentos/pagamentos.module.js';
 import { CaixaModule } from './caixa/caixa.module.js';
 import { RecebimentosCompraModule } from './recebimentos-compra/recebimentos-compra.module.js';
 import { AuditoriaModule } from './auditoria/auditoria.module.js';
@@ -68,6 +70,14 @@ export const { ObserveModule, ObserveInstrument } = createObserveModule();
     // Registro das vendas, com validação de produtos e integração
     // transacional com o controle de estoque.
     VendasModule,
+
+    // Mesas, comandas e pedidos com habilitacao por empresa.
+    MesasModule,
+
+    // Consultas financeiras protegidas por JWT.
+    // Não habilita criação ou confirmação de cobranças.
+    PagamentosModule,
+
     CaixaModule,
     RecebimentosCompraModule,
 

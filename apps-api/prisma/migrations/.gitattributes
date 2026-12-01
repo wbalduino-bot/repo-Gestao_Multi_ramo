@@ -1,0 +1,12 @@
+
+
+# Preserva os bytes das novas migracoes homologadas.
+20261117183000_operacao_pagamento_integrado/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding
+20261125170000_adicionar_upload_notas_compra/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding
+20261128160000_mesas_comandas_base/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding
+20261128183000_pedidos_itens_comanda/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding
+20261128200000_modulos_empresa/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding
+20261128213000_destino_producao/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding
+20261130130000_fechamento_comercial_comandas/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding
+20261130190000_recebimento_manual_comanda/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding
+20261201000000_versao_sessao/migration.sql -text !crlf !eol !filter !ident !working-tree-encoding

@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 /**
  * Página de Produtos e Estoque do Gestão Comercial Multi-Ramo.
  *
@@ -18,10 +20,13 @@
  * - O backend permanece responsável pelas validações definitivas.
  */
 
+import { nomeProdutoEmCaixaAlta } from "../componentes/nome-produto";
 import {
+  useCallback,
   useEffect,
   useMemo,
   useState,
+  useSyncExternalStore,
   type CSSProperties,
   type FormEvent,
 } from "react";
@@ -33,6 +38,32 @@ import { MenuLateral } from "../componentes/menu-lateral";
 // Endereço do backend, configurável pelo ambiente.
 const API_URL =
   process.env.NEXT_PUBLIC_API_URL ?? "http://localhost:5433";
+
+
+/**
+ * Observa mudancas de armazenamento em outros contextos.
+ * A navegacao apos o login cria uma nova leitura da sessao.
+ */
+function observarSessao(notificar: () => void): () => void {
+  window.addEventListener("storage", notificar);
+  return () => window.removeEventListener("storage", notificar);
+}
+
+function consultarSessaoLocal(): string | null {
+  try {
+    return sessionStorage.getItem("gestao.usuario");
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Durante a renderizacao no servidor, nao ha sessionStorage.
+ * O React consulta o valor real apos a hidratacao.
+ */
+function consultarSessaoServidor(): string | null {
+  return null;
+}
 
 /** Estrutura de um produto devolvido pela API. */
 type ProdutoApi = {
@@ -122,6 +153,11 @@ function extrairCadastros<T>(resposta: RespostaCadastros<T>): T[] {
   throw new Error("Formato inesperado dos cadastros auxiliares.");
 }
 
+type DestinoProducao =
+  | "ENTREGA_DIRETA"
+  | "CHURRASQUEIRA"
+  | "COZINHA";
+
 /** Campos do formulário de cadastro de produtos. */
 type FormularioProduto = {
   nome: string;
@@ -130,6 +166,7 @@ type FormularioProduto = {
   codigoBarras: string;
   categoriaId: string;
   unidadeId: string;
+  destinoProducao: DestinoProducao;
   preco: string;
   custo: string;
   quantidadeInicial: string;
@@ -144,6 +181,7 @@ const formularioVazio: FormularioProduto = {
   codigoBarras: "",
   categoriaId: "",
   unidadeId: "",
+  destinoProducao: "ENTREGA_DIRETA",
   preco: "",
   custo: "",
   quantidadeInicial: "0",
@@ -392,7 +430,7 @@ export default function ProdutosPage() {
       }
 
       try {
-        const resposta = await fetch(`${API_URL}/categorias`, {
+        const resposta = await fetchAutenticado(`${API_URL}/categorias`, {
           method: "GET",
           headers: {
             Accept: "application/json",
@@ -448,11 +486,9 @@ export default function ProdutosPage() {
     if (!token) return;
     let ativo = true;
     const controlador = new AbortController();
-    setCarregandoCadastros(true);
-    setErroCadastros("");
 
     async function obterLista<T>(rota: string): Promise<T[]> {
-      const resposta = await fetch(`${API_URL}/${rota}`, {
+      const resposta = await fetchAutenticado(`${API_URL}/${rota}`, {
         headers: { Authorization: `Bearer ${token}`, Accept: "application/json" },
         cache: "no-store",
         signal: controlador.signal,
@@ -518,47 +554,58 @@ export default function ProdutosPage() {
   const [carregandoHistorico, setCarregandoHistorico] = useState(false);
   const [erroHistorico, setErroHistorico] = useState("");
   const [atualizacaoHistorico, setAtualizacaoHistorico] = useState(0);
-  const [nomeEmpresa, setNomeEmpresa] = useState("Empresa autenticada");
-  const [perfilUsuario, setPerfilUsuario] = useState<string | null>(null);
+  const usuarioSalvo = useSyncExternalStore(
+    observarSessao,
+    consultarSessaoLocal,
+    consultarSessaoServidor,
+  );
+
+  // A identidade local serve apenas para apresentacao.
+  // O JWT e as permissoes continuam validados pela API.
+  const { nomeEmpresa, perfilUsuario } = useMemo(() => {
+    const padrao: {
+      nomeEmpresa: string;
+      perfilUsuario: string | null;
+    } = {
+      nomeEmpresa: "Empresa autenticada",
+      perfilUsuario: null,
+    };
+
+    if (!usuarioSalvo) return padrao;
+
+    try {
+      const usuario = JSON.parse(usuarioSalvo) as {
+        empresaNome?: unknown;
+        perfil?: unknown;
+      };
+
+      return {
+        nomeEmpresa:
+          typeof usuario.empresaNome === "string" &&
+          usuario.empresaNome.trim()
+            ? usuario.empresaNome.trim()
+            : padrao.nomeEmpresa,
+        perfilUsuario:
+          typeof usuario.perfil === "string"
+            ? usuario.perfil
+            : null,
+      };
+    } catch {
+      return padrao;
+    }
+  }, [usuarioSalvo]);
 
   // Somente administradores e gerentes acessam os recursos gerenciais.
   const acessoGerencial =
     perfilUsuario === "ADMINISTRADOR" || perfilUsuario === "GERENTE";
 
-  /** Limpa a sessão local e redireciona o usuário para o login. */
-  function encerrarSessaoLocal() {
+  /** Limpa a sessao local e retorna ao login. */
+  const encerrarSessaoLocal = useCallback(() => {
     sessionStorage.removeItem("gestao.accessToken");
     sessionStorage.removeItem("gestao.usuario");
     router.replace("/");
-  }
+  }, [router]);
 
-  // Recupera o nome da empresa salva durante o login.
-useEffect(() => {
-  try {
-    const usuarioSalvo = sessionStorage.getItem("gestao.usuario");
-
-    if (!usuarioSalvo) return;
-
-    const usuario = JSON.parse(usuarioSalvo) as {
-      empresaNome?: unknown;
-      perfil?: unknown;
-    };
-
-    if (
-      typeof usuario.empresaNome === "string" &&
-      usuario.empresaNome.trim()
-    ) {
-      setNomeEmpresa(usuario.empresaNome.trim());
-    }
-
-    if (typeof usuario.perfil === "string") {
-      setPerfilUsuario(usuario.perfil);
-    }
-  } catch {
-    setNomeEmpresa("Empresa autenticada");
-    setPerfilUsuario(null);
-  }
-  }, []);
   /**
    * Consulta os indicadores do catálogo inteiro, isolados pelo token.
    * Não depende de pesquisa nem de página: digitar na busca não gera
@@ -581,7 +628,7 @@ useEffect(() => {
       setCarregandoResumo(true);
       setErroResumo("");
       try {
-        const resposta = await fetch(`${API_URL}/produtos/resumo-estoque`, {
+        const resposta = await fetchAutenticado(`${API_URL}/produtos/resumo-estoque`, {
           method: "GET",
           headers: {
             Accept: "application/json",
@@ -685,7 +732,7 @@ useEffect(() => {
           parametros.set("estadoEstoque", estadoEstoqueSelecionado);
         }
 
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${API_URL}/produtos?${parametros.toString()}`,
           {
             method: "GET",
@@ -756,6 +803,7 @@ useEffect(() => {
     pagina,
     atualizacao,
     router,
+    encerrarSessaoLocal,
   ]);
 
     /**
@@ -841,7 +889,7 @@ useEffect(() => {
           limite: String(LIMITE_HISTORICO),
         });
 
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${API_URL}/produtos/${encodeURIComponent(
             produtoId,
           )}/movimentacoes?${parametros.toString()}`,
@@ -913,6 +961,7 @@ useEffect(() => {
     paginaHistorico,
     atualizacaoHistorico,
     router,
+    encerrarSessaoLocal,
   ]);
 
   /** Totais da empresa obtidos pelo backend, não pela página filtrada. */
@@ -947,8 +996,15 @@ useEffect(() => {
 
   /** Abre o cadastro com os valores iniciais. */
   function abrirFormulario() {
+    if (!sessionStorage.getItem("gestao.accessToken")) {
+      encerrarSessaoLocal();
+      return;
+    }
     setFormulario({ ...formularioVazio });
     setErroFormulario("");
+    // Sinaliza o carregamento antes de abrir o cadastro.
+    setCarregandoCadastros(true);
+    setErroCadastros("");
     setFormularioAberto(true);
   }
 
@@ -964,7 +1020,7 @@ useEffect(() => {
     evento.preventDefault();
     setErroFormulario("");
 
-    const nome = formulario.nome.trim();
+    const nome = nomeProdutoEmCaixaAlta(formulario.nome.trim());
     const sku = formulario.sku.trim().toUpperCase();
     const descricao = formulario.descricao.trim();
     const codigoBarras = formulario.codigoBarras.trim();
@@ -1037,9 +1093,11 @@ useEffect(() => {
         custo,
         quantidadeInicial,
         estoqueMinimo,
+        // O backend valida o destino informado.
+        destinoProducao: formulario.destinoProducao,
       };
 
-      const resposta = await fetch(`${API_URL}/produtos`, {
+      const resposta = await fetchAutenticado(`${API_URL}/produtos`, {
         method: "POST",
         headers: {
           "Content-Type": "application/json",
@@ -1169,7 +1227,7 @@ useEffect(() => {
       return;
     }
 
-    const nomeProduto = produtoMovimentacao.nome;
+    const nomeProduto = nomeProdutoEmCaixaAlta(produtoMovimentacao.nome);
     setEnviandoMovimentacao(true);
 
     try {
@@ -1186,7 +1244,7 @@ useEffect(() => {
           : {}),
       };
 
-      const resposta = await fetch(
+      const resposta = await fetchAutenticado(
         `${API_URL}/produtos/${encodeURIComponent(
           produtoMovimentacao.id,
         )}/movimentacoes`,
@@ -1434,7 +1492,7 @@ useEffect(() => {
 
                     return (
                       <li key={produto.id}>
-                        <strong>{produto.nome}</strong>: {estado.rotulo} — disponível {formatadorQuantidade.format(disponivel)}, mínimo {formatadorQuantidade.format(minimo)}.
+                        <strong>{nomeProdutoEmCaixaAlta(produto.nome)}</strong>: {estado.rotulo} — disponível {formatadorQuantidade.format(disponivel)}, mínimo {formatadorQuantidade.format(minimo)}.
                       </li>
                     );
                   })}
@@ -1630,7 +1688,7 @@ useEffect(() => {
                             <div className={styles.identificacaoProduto}>
                               <span className={styles.iconeProduto}>▤</span>
                               <span>
-                                <strong>{produto.nome}</strong>
+                                <strong>{nomeProdutoEmCaixaAlta(produto.nome)}</strong>
                                 <small>
                                     { produto.descricao?.trim() &&
                                       produto.descricao.trim().toLocaleLowerCase("pt-BR") !==
@@ -1890,7 +1948,7 @@ useEffect(() => {
                       maxLength={150}
                       value={formulario.nome}
                       onChange={(evento) =>
-                        atualizarCampo("nome", evento.target.value)
+                        atualizarCampo("nome", nomeProdutoEmCaixaAlta(evento.target.value))
                       }
                       placeholder="Ex.: Café torrado — 500 g"
                       disabled={enviando}
@@ -1971,6 +2029,31 @@ useEffect(() => {
                       ))}
                     </select>
                   </label>
+                  {/* Somente produtos que exigem preparo entram na fila. */}
+                  <label className={styles.campoCompleto}>
+                    Destino do produto
+                    <select
+                      value={formulario.destinoProducao}
+                      onChange={(evento) =>
+                        atualizarCampo(
+                          "destinoProducao",
+                          evento.target.value as DestinoProducao,
+                        )
+                      }
+                      disabled={enviando}
+                    >
+                      <option value="ENTREGA_DIRETA">
+                        Entrega direta — bebidas e produtos prontos
+                      </option>
+                      <option value="CHURRASQUEIRA">
+                        Churrasqueira — hambúrgueres, espetinhos e carnes
+                      </option>
+                      <option value="COZINHA">
+                        Cozinha — porções e pratos preparados
+                      </option>
+                    </select>
+                  </label>
+
                   {carregandoCadastros && (
                     <p className={styles.campoCompleto} role="status">Carregando categorias e unidades...</p>
                   )}
@@ -2110,7 +2193,7 @@ useEffect(() => {
                     Movimentar estoque
                   </h2>
                   <p>
-                    Produto: <strong>{produtoMovimentacao.nome}</strong> · SKU{" "}
+                    Produto: <strong>{nomeProdutoEmCaixaAlta(produtoMovimentacao.nome)}</strong> · SKU{" "}
                     {produtoMovimentacao.sku}
                   </p>
                   <p>
@@ -2284,7 +2367,7 @@ useEffect(() => {
                 <div>
                   <h2 id="titulo-modal-historico">Histórico de estoque</h2>
                   <p>
-                    <strong>{produtoHistorico.nome}</strong> · SKU{" "}
+                    <strong>{nomeProdutoEmCaixaAlta(produtoHistorico.nome)}</strong> · SKU{" "}
                     {produtoHistorico.sku}
                   </p>
                   <p>

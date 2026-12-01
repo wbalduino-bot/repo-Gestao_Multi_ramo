@@ -7,9 +7,11 @@ import {
   HttpStatus,
   Post,
   Req,
+  Res,
 } from '@nestjs/common';
 
-import type { Request } from 'express';
+import { entregarCookie, verificarOrigem } from './sessao-http.js';
+import type { Request, Response } from 'express';
 
 import { AuthService } from './auth.service.js';
 import { LoginDto } from './dto/login.dto.js';
@@ -48,8 +50,11 @@ export class AuthController {
   async login(
     @Body() dto: LoginDto,
     @Req() requisicao: Request,
+    @Res({ passthrough: true }) resposta?: Response,
   ) {
     // Obtém o endereço de origem reconhecido pelo Express.
+    verificarOrigem(requisicao, false);
+    resposta?.setHeader('Cache-Control', 'no-store');
     const ip = requisicao.ip ?? '';
 
     /**
@@ -58,7 +63,11 @@ export class AuthController {
      * A validação, os limites Redis, a geração do JWT
      * e a auditoria permanecem sob responsabilidade do serviço.
      */
-    return this.authService.login(dto, ip);
+    const resultado = await this.authService.login(dto, ip);
+    // A credencial de renovação nunca faz parte do JSON retornado ao navegador.
+    const { credencial, ...publico } = resultado;
+    if (credencial && resposta) entregarCookie(resposta, credencial);
+    return publico;
   }
 
   /** Consome a autorização inicial e encerra sem criar uma sessão normal. */

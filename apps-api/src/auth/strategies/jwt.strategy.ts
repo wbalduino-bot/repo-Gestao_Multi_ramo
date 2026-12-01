@@ -4,8 +4,10 @@ import {
   ExecutionContext,
   Injectable,
   UnauthorizedException,
+  ServiceUnavailableException,
 } from '@nestjs/common';
 import { consultarTrialEmpresa } from '../../empresas/trial-empresa.js';
+import { SessaoService, sidValido } from '../sessao.service.js';
 import { JwtService } from '@nestjs/jwt';
 import type { Request } from 'express';
 import { PrismaService } from '../../prisma/prisma.service.js';
@@ -16,6 +18,7 @@ interface DadosToken {
   empresaId: string;
   perfil: string;
   aud?: unknown;
+  sid?: string;
   trial?: { terminaEm: string; diasRestantes: number };
 }
 
@@ -29,6 +32,7 @@ export class JwtAuthGuard implements CanActivate {
   constructor(
     private readonly jwtService: JwtService,
     private readonly prisma: PrismaService,
+    private readonly sessoes: SessaoService,
   ) {}
 
   async canActivate(context: ExecutionContext): Promise<boolean> {
@@ -52,8 +56,9 @@ export class JwtAuthGuard implements CanActivate {
 
     try {
       // Valida a assinatura e a expiração do JWT.
-      const payload =
-        await this.jwtService.verifyAsync<DadosToken>(token);
+      let payload: DadosToken;
+      try { payload = await this.jwtService.verifyAsync<DadosToken>(token); }
+      catch { throw new UnauthorizedException('Token inválido ou expirado.'); }
 
       // Tokens com audiência específica não são sessões empresariais.
       if (payload.aud !== undefined) {
@@ -64,7 +69,7 @@ export class JwtAuthGuard implements CanActivate {
       if (
         typeof payload.sub !== 'string' ||
         typeof payload.empresaId !== 'string' ||
-        typeof payload.perfil !== 'string'
+        typeof payload.perfil !== 'string' || !sidValido(payload.sid)
       ) {
         throw new UnauthorizedException('Token inválido.');
       }
@@ -87,7 +92,8 @@ export class JwtAuthGuard implements CanActivate {
           id: true,
           empresaId: true,
           perfil: true,
-          empresa: { select: { modalidadeAcesso: true, trialIniciadoEm: true, trialTerminaEm: true } },
+          versaoSessao: true,
+          empresa: { select: { versaoSessao: true, modalidadeAcesso: true, trialIniciadoEm: true, trialTerminaEm: true } },
         },
       });
 
@@ -110,6 +116,11 @@ export class JwtAuthGuard implements CanActivate {
         throw new UnauthorizedException({ codigo: 'TRIAL_EXPIRADO', message: 'Periodo de teste encerrado. Entre em contato com o administrador do sistema para liberar o acesso.' });
       }
 
+      // A versão da conta e a sessão Redis impedem reutilização após logout ou mudança de acesso.
+      await this.sessoes.validar(payload.sid, { tipo: 'EMPRESA', sub: usuario.id,
+        empresaId: usuario.empresaId, perfil: usuario.perfil, versao: usuario.versaoSessao,
+        versaoEmpresa: usuario.empresa.versaoSessao }, request.headers['x-gc-atividade'] === '1');
+
       // Usa os dados confirmados pelo banco, não apenas os do token.
       request.user = {
         sub: usuario.id,
@@ -121,14 +132,12 @@ export class JwtAuthGuard implements CanActivate {
       return true;
     } catch (erro) {
       // Preserva erros de autenticação já identificados.
-      if (erro instanceof UnauthorizedException) {
+      if (erro instanceof UnauthorizedException || erro instanceof ServiceUnavailableException) {
         throw erro;
       }
 
-      // Rejeita tokens inválidos ou erros durante a validação.
-      throw new UnauthorizedException(
-        'Token inválido ou expirado.',
-      );
+      // Falhas de infraestrutura não devem ser confundidas com expiração.
+      throw new ServiceUnavailableException('Não foi possível validar a sessão no momento.');
     }
   }
 }

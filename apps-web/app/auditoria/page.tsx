@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "../componentes/sessao-api";
+
 import { useCallback, useEffect, useState, type FormEvent } from "react";
 import { useRouter } from "next/navigation";
 import { MenuLateral } from "../componentes/menu-lateral";
@@ -65,26 +67,29 @@ export default function PaginaAuditoria() {
   useEffect(() => {
     const token = sessionStorage.getItem("gestao.accessToken");
     if (!token) { encerrar(); return; }
-    try {
-      const salvo = JSON.parse(sessionStorage.getItem("gestao.usuario") ?? "{}");
-      if (typeof salvo.empresaNome === "string") setNomeEmpresa(salvo.empresaNome);
-    } catch { /* A identidade é verificada pelo backend, nunca pela sessão local. */ }
+    const controlador = new AbortController();
     let ativo = true;
-    fetch(`${API_URL}/usuarios/me`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store" })
+    fetchAutenticado(`${API_URL}/usuarios/me`, { headers: { Authorization: `Bearer ${token}` }, cache: "no-store", signal: controlador.signal })
       .then(async (res) => {
+        if (!ativo) return null;
         if (res.status === 401) { encerrar(); return null; }
         if (!res.ok) throw new Error("Não foi possível confirmar as permissões.");
         return res.json() as Promise<{ perfil: string }>;
       })
       .then((usuario) => {
         if (!ativo || !usuario) return;
+        // A identidade é confirmada primeiro pela API; o nome local é apenas informativo.
+        try {
+          const salvo = JSON.parse(sessionStorage.getItem("gestao.usuario") ?? "{}");
+          if (typeof salvo.empresaNome === "string") setNomeEmpresa(salvo.empresaNome);
+        } catch { /* Metadados locais inválidos não autorizam acesso. */ }
         const permitido = usuario.perfil === "ADMINISTRADOR" || usuario.perfil === "GERENTE";
         setAutorizado(permitido);
         setNegado(!permitido);
       })
       .catch(() => { if (ativo) setErro("Não foi possível verificar suas permissões. Tente atualizar a página."); })
       .finally(() => { if (ativo) setVerificando(false); });
-    return () => { ativo = false; };
+    return () => { ativo = false; controlador.abort(); };
   }, [encerrar]);
 
   useEffect(() => {
@@ -101,23 +106,27 @@ export default function PaginaAuditoria() {
         parametros.set(chave, data.toISOString());
       } else parametros.set(chave, valor);
     }
-    setCarregando(true);
-    setErro("");
-    fetch(`${API_URL}/auditoria?${parametros.toString()}`, {
-      headers: { Authorization: `Bearer ${token}` }, signal: controlador.signal, cache: "no-store",
-    })
-      .then(async (res) => {
-        const body = await res.json().catch(() => ({}));
-        if (res.status === 401) { encerrar(); return null; }
-        if (!res.ok) throw new Error(mensagemErro(body));
-        return body as Resposta;
+    // Agenda o início da consulta e cancela consultas de filtros já substituídos.
+    const tarefa = window.setTimeout(() => {
+      setCarregando(true);
+      setErro("");
+      void fetchAutenticado(`${API_URL}/auditoria?${parametros.toString()}`, {
+        headers: { Authorization: `Bearer ${token}` }, signal: controlador.signal, cache: "no-store",
       })
-      .then((body) => { if (body && !controlador.signal.aborted) setDados(body); })
-      .catch((e: unknown) => {
-        if (!controlador.signal.aborted) setErro(e instanceof Error ? e.message : "Erro na consulta.");
-      })
-      .finally(() => { if (!controlador.signal.aborted) setCarregando(false); });
-    return () => controlador.abort();
+        .then(async (res) => {
+          const body = await res.json().catch(() => ({}));
+          if (controlador.signal.aborted) return null;
+          if (res.status === 401) { encerrar(); return null; }
+          if (!res.ok) throw new Error(mensagemErro(body));
+          return body as Resposta;
+        })
+        .then((body) => { if (body && !controlador.signal.aborted) setDados(body); })
+        .catch((e: unknown) => {
+          if (!controlador.signal.aborted) setErro(e instanceof Error ? e.message : "Erro na consulta.");
+        })
+        .finally(() => { if (!controlador.signal.aborted) setCarregando(false); });
+    }, 0);
+    return () => { window.clearTimeout(tarefa); controlador.abort(); };
   }, [autorizado, aplicados, pagina, encerrar]);
 
   function aplicarFiltros(evento: FormEvent<HTMLFormElement>) {

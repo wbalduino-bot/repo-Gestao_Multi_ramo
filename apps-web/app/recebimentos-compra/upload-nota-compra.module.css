@@ -1,0 +1,225 @@
+.cartaoUpload {
+  padding: 1.4rem;
+}
+
+.cabecalho {
+  display: flex;
+  align-items: center;
+  gap: 0.85rem;
+  margin-bottom: 1rem;
+}
+
+.cabecalho h2 {
+  margin: 0 0 0.3rem;
+  font-size: 1.2rem;
+  font-weight: 700;
+  color: #102b4e;
+}
+
+.cabecalho p {
+  margin: 0;
+  color: #60748d;
+  font-size: 0.9rem;
+}
+
+.iconeTitulo,
+.iconeDocumento {
+  flex-shrink: 0;
+  display: grid;
+  place-items: center;
+  width: 2.8rem;
+  height: 2.8rem;
+  border-radius: 0.65rem;
+  background: #e5efff;
+  color: #2563cf;
+}
+
+.iconeTitulo svg,
+.iconeDocumento svg {
+  width: 1.5rem;
+  height: 1.5rem;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.seletor {
+  position: relative;
+}
+
+.campoArquivo {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  overflow: hidden;
+  clip-path: inset(50%);
+}
+
+.areaArquivo {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  min-height: 135px;
+  gap: 0.5rem;
+  padding: 1.2rem;
+  border: 2px dashed #3978e6;
+  border-radius: 0.8rem;
+  background: #f0f6ff;
+  color: #173d75;
+  cursor: pointer;
+  text-align: center;
+  transition: background 150ms ease, border-color 150ms ease;
+}
+
+.areaArquivo:hover,
+.areaArrastando {
+  background: #e2edff;
+  border-color: #1658c2;
+}
+
+.campoArquivo:focus-visible + .areaArquivo {
+  outline: 3px solid #91baff;
+  outline-offset: 3px;
+}
+
+.areaDesabilitada {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.iconeNuvem {
+  display: grid;
+  place-items: center;
+  color: #2365cd;
+}
+
+.iconeNuvem svg {
+  width: 2.6rem;
+  height: 2.6rem;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+
+.areaArquivo strong {
+  font-size: 1rem;
+}
+
+.dicaArquivo {
+  font-size: 0.83rem;
+  color: #58718e;
+}
+
+.arquivoSelecionado {
+  display: flex;
+  align-items: center;
+  gap: 0.8rem;
+  margin-top: 0.85rem;
+  padding: 0.75rem;
+  border-radius: 0.7rem;
+  background: #eef4fe;
+}
+
+.dadosArquivo {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 0.2rem;
+  min-width: 0;
+}
+
+.dadosArquivo strong {
+  overflow-wrap: anywhere;
+  color: #102b4e;
+  font-size: 0.88rem;
+}
+
+.dadosArquivo span {
+  color: #657a94;
+  font-size: 0.8rem;
+}
+
+.removerArquivo {
+  flex-shrink: 0;
+  border: 0;
+  border-radius: 0.5rem;
+  padding: 0.3rem 0.6rem;
+  background: #e0e9f8;
+  color: #203a5d;
+  font-size: 1.25rem;
+  cursor: pointer;
+}
+
+.removerArquivo:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.botaoEnviar {
+  margin-top: 0.85rem;
+  padding: 0.7rem 1.2rem;
+  border: 1px solid #1d55b8;
+  border-radius: 0.5rem;
+  background: #245fd0;
+  color: white;
+  font: inherit;
+  font-weight: 700;
+  cursor: pointer;
+}
+
+.botaoEnviar:hover:not(:disabled) {
+  background: #1a4eae;
+}
+
+.botaoEnviar:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.mensagemErro,
+.mensagemSucesso {
+  margin-top: 0.85rem;
+  padding: 0.8rem 1rem;
+  border-radius: 0.5rem;
+  font-size: 0.9rem;
+}
+
+.mensagemErro {
+  background: #fff1f1;
+  border: 1px solid #f0c7c7;
+  color: #982b2b;
+}
+
+.mensagemSucesso {
+  background: #eef9f1;
+  border: 1px solid #bfe4c8;
+  color: #25613a;
+}
+
+.avisoConferencia {
+  margin: 0.85rem 0 0;
+  font-size: 0.8rem;
+  color: #667a92;
+}
+
+@media (max-width: 640px) {
+  .cartaoUpload {
+    padding: 1rem;
+  }
+
+  .cabecalho {
+    align-items: flex-start;
+  }
+
+  .areaArquivo {
+    min-height: 145px;
+  }
+
+  .botaoEnviar {
+    width: 100%;
+  }
+}

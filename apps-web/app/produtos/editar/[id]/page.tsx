@@ -1,11 +1,14 @@
 "use client";
 
+import { fetchAutenticado } from "../../../componentes/sessao-api";
+
 /**
  * Edição cadastral de produto existente.
  * O estoque é intencionalmente somente leitura nesta página:
  * quantidades devem ser alteradas pelo fluxo auditável de movimentações.
  * O backend verifica novamente perfil, empresa e referências informadas.
  */
+import { nomeProdutoEmCaixaAlta } from "../../../componentes/nome-produto";
 import { Suspense, useEffect, useState, type FormEvent } from "react";
 import { useParams, useRouter } from "next/navigation";
 import { MenuLateral } from "../../../componentes/menu-lateral";
@@ -17,6 +20,11 @@ type Perfil = "ADMINISTRADOR" | "GERENTE" | "CAIXA" | "ATENDENTE" | "GARCOM";
 type Identidade = { perfil?: Perfil };
 type Categoria = { id: string; nome: string; categoriaPaiId: string | null };
 type Unidade = { id: string; codigo: string; nome: string };
+type DestinoProducao =
+  | "ENTREGA_DIRETA"
+  | "CHURRASQUEIRA"
+  | "COZINHA";
+
 type Produto = {
   id: string;
   nome: string;
@@ -25,6 +33,7 @@ type Produto = {
   codigoBarras: string | null;
   categoriaId: string | null;
   unidadeId: string | null;
+  destinoProducao: DestinoProducao;
   preco: number | string;
   custo: number | string;
   saldoEstoque?: {
@@ -40,12 +49,14 @@ type Formulario = {
   codigoBarras: string;
   categoriaId: string;
   unidadeId: string;
+  destinoProducao: DestinoProducao;
   preco: string;
   custo: string;
 };
 const vazio: Formulario = {
   nome: "", sku: "", descricao: "", codigoBarras: "",
   categoriaId: "", unidadeId: "", preco: "", custo: "",
+  destinoProducao: "ENTREGA_DIRETA",
 };
 
 function mensagemErro(dados: unknown, alternativa: string): string {
@@ -69,12 +80,13 @@ function listaDaApi<T>(dados: unknown): T[] {
 
 function formularioDoProduto(produto: Produto): Formulario {
   return {
-    nome: produto.nome,
+    nome: nomeProdutoEmCaixaAlta(produto.nome),
     sku: produto.sku,
     descricao: produto.descricao ?? "",
     codigoBarras: produto.codigoBarras ?? "",
     categoriaId: produto.categoriaId ?? "",
     unidadeId: produto.unidadeId ?? "",
+    destinoProducao: produto.destinoProducao,
     preco: String(produto.preco),
     custo: String(produto.custo),
   };
@@ -98,16 +110,6 @@ function ConteudoEditarProduto() {
   useEffect(() => {
     let ativo = true;
 
-    // Esta informação é apenas visual. O servidor decide acesso e empresa pelo JWT.
-    try {
-      const usuario = JSON.parse(sessionStorage.getItem("gestao.usuario") ?? "{}") as { empresaNome?: unknown };
-      if (typeof usuario.empresaNome === "string" && usuario.empresaNome.trim()) {
-        setNomeEmpresa(usuario.empresaNome.trim());
-      }
-    } catch {
-      // Sessão malformada não autoriza operações.
-    }
-
     async function carregar() {
       const token = sessionStorage.getItem("gestao.accessToken");
       if (!token) {
@@ -117,7 +119,7 @@ function ConteudoEditarProduto() {
 
       // Reusa o token da sessão; não recebe empresaId na URL ou no formulário.
       async function consultar(caminho: string): Promise<unknown> {
-        const resposta = await fetch(`${API_URL}${caminho}`, {
+        const resposta = await fetchAutenticado(`${API_URL}${caminho}`, {
           cache: "no-store",
           headers: { Accept: "application/json", Authorization: `Bearer ${token}` },
         });
@@ -139,6 +141,23 @@ function ConteudoEditarProduto() {
         }
         if (!ativo) return;
         setAutorizado(true);
+
+        // O nome local e apenas visual. A identidade ja foi
+        // confirmada pelo endpoint autenticado /usuarios/me.
+        try {
+          const usuario = JSON.parse(
+            sessionStorage.getItem("gestao.usuario") ?? "{}",
+          ) as { empresaNome?: unknown };
+
+          if (
+            typeof usuario.empresaNome === "string" &&
+            usuario.empresaNome.trim()
+          ) {
+            setNomeEmpresa(usuario.empresaNome.trim());
+          }
+        } catch {
+          // Sessao malformada nao altera as permissoes.
+        }
 
         // Recarrega os dados atuais para evitar editar uma linha de listagem desatualizada.
         const [dadosProduto, dadosCategorias, dadosUnidades] = await Promise.all([
@@ -192,7 +211,7 @@ function ConteudoEditarProduto() {
     setErro("");
     setSucesso("");
 
-    const nome = formulario.nome.trim();
+    const nome = nomeProdutoEmCaixaAlta(formulario.nome.trim());
     const sku = formulario.sku.trim().toUpperCase();
     const preco = Number(formulario.preco);
     const custo = Number(formulario.custo);
@@ -212,12 +231,16 @@ function ConteudoEditarProduto() {
     // Monta payload apenas com os dados cadastrais realmente alterados.
     // Nunca envia saldoEstoque, quantidadeInicial, estoqueMinimo ou empresaId.
     const corpo: Record<string, string | number | null> = {};
-    if (nome !== produto.nome) corpo.nome = nome;
+    // Nao altera um cadastro legado apenas por editar outro campo.
+    if (nome !== nomeProdutoEmCaixaAlta(produto.nome)) corpo.nome = nome;
     if (sku !== produto.sku) corpo.sku = sku;
     if (formulario.descricao.trim() !== (produto.descricao ?? "")) corpo.descricao = formulario.descricao.trim() || null;
     if (formulario.codigoBarras.trim() !== (produto.codigoBarras ?? "")) corpo.codigoBarras = formulario.codigoBarras.trim() || null;
     if (formulario.categoriaId !== (produto.categoriaId ?? "")) corpo.categoriaId = formulario.categoriaId || null;
     if (formulario.unidadeId !== (produto.unidadeId ?? "")) corpo.unidadeId = formulario.unidadeId || null;
+    // Envia o destino apenas quando houver alteracao.
+    // Pedidos antigos mantem seu destino historico.
+    if (formulario.destinoProducao !== produto.destinoProducao) corpo.destinoProducao = formulario.destinoProducao;
     if (preco !== Number(produto.preco)) corpo.preco = preco;
     if (custo !== Number(produto.custo)) corpo.custo = custo;
 
@@ -232,7 +255,7 @@ function ConteudoEditarProduto() {
     }
     setSalvando(true);
     try {
-      const resposta = await fetch(`${API_URL}/produtos/${encodeURIComponent(produto.id)}`, {
+      const resposta = await fetchAutenticado(`${API_URL}/produtos/${encodeURIComponent(produto.id)}`, {
         method: "PATCH",
         headers: {
           Accept: "application/json",
@@ -277,7 +300,7 @@ function ConteudoEditarProduto() {
             <p className={styles.id}>Identificador: {produto.id}</p>
             <form onSubmit={salvar} className={styles.formulario}>
               <label className={styles.largo}>Nome do produto *
-                <input required maxLength={150} value={formulario.nome} onChange={(e) => atualizar("nome", e.target.value)} disabled={salvando}/>
+                <input required maxLength={150} value={nomeProdutoEmCaixaAlta(formulario.nome)} onChange={(e) => atualizar("nome", nomeProdutoEmCaixaAlta(e.target.value))} disabled={salvando}/>
               </label>
               <label>SKU / Código *
                 <input required maxLength={100} value={formulario.sku} onChange={(e) => atualizar("sku", e.target.value)} disabled={salvando}/>
@@ -298,6 +321,30 @@ function ConteudoEditarProduto() {
                 <select value={formulario.unidadeId} onChange={(e) => atualizar("unidadeId", e.target.value)} disabled={salvando}>
                   <option value="">Sem unidade</option>
                   {unidades.map((unidade) => <option value={unidade.id} key={unidade.id}>{unidade.codigo} — {unidade.nome}</option>)}
+                </select>
+              </label>
+              {/* A configuracao se aplica a novos pedidos. */}
+              <label className={styles.largo}>
+                Destino do produto
+                <select
+                  value={formulario.destinoProducao}
+                  onChange={(e) =>
+                    atualizar(
+                      "destinoProducao",
+                      e.target.value as DestinoProducao,
+                    )
+                  }
+                  disabled={salvando}
+                >
+                  <option value="ENTREGA_DIRETA">
+                    Entrega direta — bebidas e produtos prontos
+                  </option>
+                  <option value="CHURRASQUEIRA">
+                    Churrasqueira — hambúrgueres e espetinhos
+                  </option>
+                  <option value="COZINHA">
+                    Cozinha — porções e pratos preparados
+                  </option>
                 </select>
               </label>
               <label>Preço de venda (R$) *

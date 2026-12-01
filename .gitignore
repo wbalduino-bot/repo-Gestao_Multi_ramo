@@ -27,3 +27,15 @@ Thumbs.db
 *.bak
 *.bak-*
 *.backup-*
+
+# Copia local antiga do projeto
+/gestao-comercial/
+
+# Artefatos locais: nunca publicar backups, credenciais ou arquivos temporarios.
+/apps-api/backups-locais/
+/apps-api/gc-admin-http-65406/
+/apps-api/gc-mesas-http-65392/
+__pycache__/
+*.pyc
+/config_aws_Gestao.txt
+/gestao-comercial.zip

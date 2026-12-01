@@ -1,5 +1,7 @@
 "use client";
 
+import { fetchAutenticado } from "./sessao-api";
+
 /**
  * Proteção compartilhada das páginas empresariais.
  *
@@ -98,7 +100,7 @@ export function ProtecaoSessao({
       }
 
       try {
-        const resposta = await fetch(
+        const resposta = await fetchAutenticado(
           `${API_URL}/usuarios/me`,
           {
             method: "GET",
